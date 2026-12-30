@@ -1,7 +1,9 @@
 """Resolve the actual stage playbooks without publishing machine paths."""
 import argparse
 import json
+import math
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -14,7 +16,7 @@ CONFIG = HOME/"manhua-director.local.json"
 ROOTS = (HOME/"skills", Path.home()/".agents"/"skills")
 STAGES = {
     "story": ["ouyang-ai-film-router","ouyang-story-director","novel-humanize","shuorenhua","C1"],
-    "shots": ["ouyang-styleboard-previs","rhtv-director-spec","kling-v45-preview-multi-image-ref-video","kling-v45-preview-prompt"],
+    "shots": ["story-to-screen","ouyang-styleboard-previs","rhtv-director-spec","kling-v45-preview-multi-image-ref-video","kling-v45-preview-prompt"],
     "assets": ["rhtv-director-spec","ouyang-frame-qa-surgeon"],
     "shoot": ["kling-v45-preview-multi-image-ref-video","kling-v45-preview-prompt","kling-v45-preview-intro-trim"],
     "cut": ["chatcut-short-film-guide","short-drama-finishing","chatcut-audio","BGM"],
@@ -68,6 +70,50 @@ def model(kind):
         raise RuntimeError("缺少图生视频能力")
     return data
 
+def av_tool(entry):
+    if not entry or entry.suffix.lower() != ".md":
+        raise SystemExit("需要在本机安装 story-to-screen 的完整目录，配置指向 SKILL.md")
+    tool=entry.parent/"scripts"/"av_check.py"
+    if not tool.is_file():
+        raise FileNotFoundError("缺少 story-to-screen/scripts/av_check.py")
+    return tool
+
+def check_table(path):
+    """Upstream reads only the first table and ignores IDs without digits."""
+    lines=path.read_text(encoding="utf-8-sig").splitlines()
+    starts=[i for i,s in enumerate(lines) if s.strip().startswith("|") and "镜号" in s and "时长" in s]
+    if len(starts)!=1:
+        raise ValueError("请将本次送审的所有镜头合为一张连续分镜表，避免漏检")
+    i=starts[0]
+    def cells(line):
+        return [v.strip() for v in line.strip().strip("|").split("|")]
+    keys=cells(lines[i])
+    for k in ["镜号","景别","角度","运动","时长","画面","声音"]:
+        if not any(k in h for h in keys):
+            raise ValueError("分镜表缺少 "+k)
+    if i+1>=len(lines) or not re.fullmatch(r"[\s|:-]+",lines[i+1]) or "-" not in lines[i+1]:
+        raise ValueError("表头下一行需要 Markdown 分隔行")
+    idcol=next(j for j,k in enumerate(keys) if "镜号" in k)
+    durcol=next(j for j,k in enumerate(keys) if "时长" in k)
+    ids=set()
+    ended=False
+    for n,line in enumerate(lines[i+2:],i+3):
+        if not line.strip().startswith("|"):
+            ended=True
+            continue
+        row=cells(line)
+        if ended or len(row)!=len(keys):
+            raise ValueError(f"第 {n} 行表格断开或错列，送审表请单独存放")
+        ident=row[idcol]
+        if not re.search(r"\d",ident) or ident in ids:
+            raise ValueError(f"第 {n} 行镜号要含数字且不重复")
+        ids.add(ident)
+        duration=re.fullmatch(r"(\d+(?:\.\d+)?)\s*(?:s|秒)?",row[durcol])
+        if not duration or not 0<float(duration[1])<math.inf:
+            raise ValueError(f"{ident} 的时长须为正秒数，时间码请另列")
+    if not ids:
+        raise ValueError("分镜表没有镜头")
+
 def main():
     ap=argparse.ArgumentParser()
     sub=ap.add_subparsers(dest="cmd",required=True)
@@ -78,8 +124,24 @@ def main():
     read=sub.add_parser("read")
     read.add_argument("name")
     read.add_argument("member",nargs="?",default="SKILL.md")
+    av=sub.add_parser("av-check",help="run the installed story-to-screen checker locally")
+    av.add_argument("mode", choices=["script","shotlist"])
+    av.add_argument("file", type=Path)
+    av.add_argument("--target",type=float)
+    av.add_argument("--tolerance",type=float,default=2)
     args=ap.parse_args()
     found=paths()
+    if args.cmd=="av-check":
+        try:
+            argv=[sys.executable,"-I","-B",str(av_tool(found["story-to-screen"])),args.mode,str(args.file.resolve(strict=True))]
+            if args.mode=="shotlist":
+                if args.target is None or not 0<args.target<math.inf or not 0<=args.tolerance<math.inf:
+                    raise ValueError("请传入实际目标秒数 --target 和非负容差 --tolerance")
+                check_table(args.file)
+                argv+=["--target",str(args.target),"--tolerance",str(args.tolerance)]
+            return subprocess.run(argv,check=False).returncode
+        except (ValueError,OSError) as exc:
+            ap.error(str(exc))
     if args.cmd=="read":
         if not found.get(args.name):
             raise SystemExit("未定位 "+args.name+"，检查 "+str(CONFIG))
@@ -94,6 +156,12 @@ def main():
         try:
             if not p or (name!="BGM" and not read_book(name,p).strip()):
                 raise ValueError("missing")
+            if name=="story-to-screen":
+                av_tool(p)
+                for item in ("subflows/script-to-storyboard-subflow.md","subflows/self-check-iterate-subflow.md",
+                             "frameworks/storyboard-method.md","frameworks/av-language-core.md","templates/shot-list-template.md"):
+                    if not read_book(name,p,item).strip():
+                        raise ValueError(item)
             if name=="BGM" and not any(f.suffix.lower() in (".wav",".mp3",".flac",".m4a",".ogg",".aac") for f in p.rglob("*") if f.is_file()):
                 raise ValueError("empty music library")
             print(name,"=>",p)
@@ -111,4 +179,4 @@ def main():
 if __name__=="__main__":
     if hasattr(sys.stdout,"reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8")
-    main()
+    sys.exit(main())

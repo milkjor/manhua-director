@@ -22,6 +22,18 @@
 
 本仓库提供调度规则和辅助脚本。不会附带第三方 Skill、原漫画、音视频、账号或商业文档。脚本承担索引、记录、依赖读取、参数预检和解码，实际审稿、调用生成、剪辑与完整视听由 Codex 按阶段完成。单独运行 doctor 或参数脚本不会发起付费任务。
 
+### 导演分镜扩展
+
+第 05 步调用独立安装的 [story-to-screen](https://github.com/milkjor/story-to-screen)。有剧本时按模式 B 设计镜头，已有分镜时直接校验并给逐镜意见。再由 RH TV、欧阳同学与可灵复核拍法和参考图。该依赖注明仅限个人学习，请遵循原项目使用条件。本仓库仅提供连接方式。
+
+将完整的 `story-to-screen` 目录放到下述技能根目录，确认 `story-to-screen/SKILL.md` 与 `story-to-screen/scripts/av_check.py` 均在。若 Codex 校验器不接受顶层 `version`，将版本号移入本机副本的 `metadata`。校验命令中的 63 用实际目标秒数替换。
+
+```shell
+python -B manhua-director/scripts/routes.py route shots
+python -B manhua-director/scripts/routes.py av-check script "剧本校验稿.md"
+python -B manhua-director/scripts/routes.py av-check shotlist "逐镜表.md" --target 63 --tolerance 2
+```
+
 ### 技能发现
 
 默认查找 `$CODEX_HOME/skills` 和 `~/.agents/skills`。其他来源在 `$CODEX_HOME/manhua-director.local.json` 指定路径。下面为占位示例，换成本机真实文件。RH TV 既支持 SKILL.md，也支持包含主入口及 references 的 ZIP。

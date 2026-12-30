@@ -18,7 +18,39 @@
 
 记录每项的原句、风险、修订或保留理由。独立审查交给另一位审核者。通过后锁定场次和台词版本。
 
-## 导演和生成分组
+## 05 导演分镜制作与审核
+
+执行 `python -B "S/scripts/routes.py" route shots` 并读取 `story-to-screen`。它负责把戏转成视听设计，仍由上游确认的剧本、人物声音表与原漫画决定剧情。自动选以下路径，不要求用户在制作与审核之间另选一次。
+
+### 新建分镜
+
+1. 读 `read story-to-screen subflows/script-to-storyboard-subflow.md`、`frameworks/storyboard-method.md` 和 `templates/shot-list-template.md`。用模式 B 把锁定剧本拆为可拍的连续镜头。先检查场景标题、日夜、主题与角色动作。剧本若已有独立主题说明或使用不同场次格式，保留原稿，在校验副本上规范格式。主题注记不进字幕。
+2. 按场景和注意力变化拆镜，指定景别、角度、摄影机运动、可见表演、声音和秒数。给每次切镜写明观众此时要看懂什么。对白与心声可保留，心理词单独出现时要补能演出来的动作。角色移动和摄影机移动分开记。原片只含台词和必要现场声，音乐列只写给后期的情绪、入退点或留白。
+3. 用欧阳同学预演及 RH TV 校正机位与调度，再让可灵检查图序、时长和表演负荷。复杂动作标注关键帧缺口。每个剪辑镜头单独编号，多镜对应同一付费段时共用生成段号。若有跨镜声音提前进入，画面时长只计一次。
+
+### 已有分镜与新稿复核
+
+只审时直接进入此处，先读原格与剧本，再比对候审表。保持源稿不动，缺字段标注具体镜号，不能用虚构镜头填满时长。加载 `subflows/self-check-iterate-subflow.md`，按问题查 `frameworks/av-language-core.md`。用总导演的 `routes.py read story-to-screen 相对路径` 读取依赖内的文件。
+
+```text
+python -B "S/scripts/routes.py" av-check script "剧本校验稿.md"
+python -B "S/scripts/routes.py" av-check shotlist "逐镜表.md" --target 63 --tolerance 2
+```
+
+上面 63 秒仅为示例。按本次确认的片长替换目标，严格时长可将容差设为 0。剧本可用时先跑 script。只提供分镜表时可直接校验分镜。命令在本机调用已安装的 `story-to-screen/scripts/av_check.py`，不触发生图、视频或积分消耗。
+
+把所有送审镜头写在一张独立、连续的 UTF-8 Markdown 表里。镜号含数字且唯一。时长列只填单镜正秒数，入出时间、原格和计费信息另列。声音列写对白、现场声与后期音乐计划，无声写明静默。推荐表头如下。
+
+```text
+| 镜号 | 景别 | 角度 | 运动 | 时长 | 画面描述 | 声音描述 | 视听理由 | 原页原格 | 生成段号 |
+|---|---|---|---|---|---|---|---|---|---|
+```
+
+脚本检查可解析的项目。另由独立审核者逐镜查故事动机、180° 轴线、视线、动作接点、声音先后、首尾关系、反应时间与镜头能否实际生成。保留脚本报告和 `镜号 → 原格依据 → 问题 → 修改或保留理由 → 复核结果`。修订后重跑。对格式误报或有意的镜头重复，保留原始结果并单列独审意见，不能伪报脚本通过。实质问题未处理前不进入生成。镜数建议不覆盖原漫与情绪节奏。
+
+仅在要求评审剧本或课程评分时用模式 C 和 `subflows/script-review-subflow.md`，110 分课程评分单列，不折算成七项验收分，也不替代红果 C1 规范。若缺依赖，先完成可做的分析，标明缺失的复核，不宣称已检查。
+
+## 调度和生成分组
 
 `route shots` 后读取 ouyang-styleboard-previs、rhtv-director-spec、其 references/director-rules.md 与 references/technical-constraints.md，以及 kling-v45-preview-multi-image-ref-video 和 kling-v45-preview-prompt。RH TV 定风格、镜位、轴线、场面调度、动作快慢和剪点。可灵审查动作能否在给定时长完成、参考是否互相干扰。
 
