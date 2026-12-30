@@ -1,0 +1,48 @@
+# 漫改总导演 · manhua-director
+
+给 Codex 一集漫画，按原作写戏，调度分镜和多图动画，完成独立审片及无水印交付。也支持只审剧本、只做资产、局部返修和断点续做。
+
+**[主入口](manhua-director/SKILL.md) · [编剧与调度](manhua-director/references/story.md) · [多图动画](manhua-director/references/production.md) · [精剪与高清交付](manhua-director/references/post.md) · [阶段和独审](manhua-director/references/checkpoints.md)**
+
+## 使用
+
+在能访问本地素材和工具的 Codex 会话中提供原页文件夹，例如
+
+> 用 $manhua-director 把这个文件夹里的漫画改成一分钟左右的韩漫动画。韩语对白，中文字幕，本地曲库配乐，按约定预算执行，交付 1080P 无水印成片和净版。
+
+> 用 $manhua-director 接着上次进度做。先查回执，已成功的镜头不要重做。
+
+> 只做剧本、逐镜时长和资产清单，先不生成。
+
+默认 Seedream 5.5 以 1K 出资产，可灵 4.5 用 16:9、480P 独立多图参考。480P 审核通过后，ChatCut 从剪辑工程输出 1920×1080。放大输出受原素材细节限制。实际付费由所选模型、时长和账户决定。
+
+## 安装与本机依赖
+
+将仓库内的 `manhua-director` 子目录完整复制到 `$CODEX_HOME/skills/`。未设置 CODEX_HOME 时使用 `~/.codex/skills/`。保留原有安装的备份。打开新会话后以 `$manhua-director` 调用。适用 Python 3.10+，最终解码复核需 PyAV。另需已登录的 Updream CLI、ChatCut Desktop 工具连接、独立审核能力及本地授权曲库。
+
+本仓库提供调度规则和辅助脚本。不会附带第三方 Skill、原漫画、音视频、账号或商业文档。脚本承担索引、记录、依赖读取、参数预检和解码，实际审稿、调用生成、剪辑与完整视听由 Codex 按阶段完成。单独运行 doctor 或参数脚本不会发起付费任务。
+
+### 技能发现
+
+默认查找 `$CODEX_HOME/skills` 和 `~/.agents/skills`。其他来源在 `$CODEX_HOME/manhua-director.local.json` 指定路径。下面为占位示例，换成本机真实文件。RH TV 既支持 SKILL.md，也支持包含主入口及 references 的 ZIP。
+
+```json
+{
+  "paths": {
+    "novel-humanize": "<小说写作目录>/novel-humanize/SKILL.md",
+    "shuorenhua": "<小说写作目录>/shuorenhua/skills/shuorenhua/SKILL.md",
+    "C1": "<规范目录>/AI剧长篇剧本创作要求.docx",
+    "rhtv-director-spec": "<规范目录>/rhtv-director-spec.zip",
+    "short-drama-finishing": "<精剪目录>/short-drama-finishing/SKILL.md",
+    "BGM": "<授权本地曲库目录>"
+  }
+}
+```
+
+在仓库根目录运行以下检查，按输出补齐可灵、欧阳同学、ChatCut 等本机入口。repair 组按故障选用。`--live` 只读查询模型档位。请将本机路径、凭据、原图、任务回执、私有媒体与制作工程留在仓库外。
+
+```shell
+python -B manhua-director/scripts/routes.py doctor
+python -B manhua-director/scripts/routes.py doctor --live
+python -B manhua-director/scripts/routes.py route story
+```
