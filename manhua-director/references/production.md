@@ -1,47 +1,60 @@
-# 06–09 资产、画布与可灵动画
+# 06–09 人物与场景多图直出
 
-## 画面准备
+## 1. 资产与文字调度
 
-按 `route assets` 读取 RH TV 和 ouyang-frame-qa-surgeon。优先选清晰的原作脸、原格姿态及已有合格场景。列表标出复用与缺口。对话构图、换手、拥抱、身体接触、上下车、换驾驶位等空间不清时先补关键帧，检查左右方向、手指、受力点、脚位、衣饰、视线和背景。可复用的图不要重生。画面不出现文字、气泡、漫画拟声和格线。只使用有权使用的源素材，不裁除平台要求保留的标识。
+先读 [三方协作](collaboration.md) 和 [审核顺序](checkpoints.md)。`route assets` 后读取 RH TV、欧阳 M2 与画面质检。复用授权原格和旧资产。新图只有人物或场景两种。需要反打时补场景空间，物件和手的关系写入角色或场景提示词。Codex 负责原格整理、横屏扩景、布局与生成，反重力写提示词。明确骨相、衣饰侧别、光向、相对高度和横向补景。先独审文字与成本，再逐张看实际图，未过的图不能做视频输入。
 
-用 RH TV 写每张图的提示词，给出漫画风格锁定、人物特征、左右站位、景别和镜头高度、光源、动作落点、向两边延展的环境、要排除的错误。付费前独审提示，生成后看原图。禁止把未审核的生成图当作下段已确认的脸。
+`route shoot` 后读可灵多图、提示词、片头技能和欧阳 M3。使用 Updream 的多张独立参考图。只借鉴官方 Skill 的参考职责、动作与片头检查方法，跳过会拼板或启用首帧的提交脚本。原格用于读戏和资产依据。视频引用经核验的人物图和场景图，分镜以文字保留。不得把姿态分镜、关键帧、单独道具图或上一段截图改名后当资产。复杂动作先改变文字调度、减轻单段负荷或改切点。
 
-## 从提示词到真实任务
+反重力按四段交回生成正文，Codex 在送审前核全文和图序。
 
-按 `route shoot` 读取可灵的多图、提示词、片头三个技能。借用构图和动作约束。若其他脚本会拼成单张首帧、改变费率或切平台，保留 Updream CLI 的独立多图路径。提示词按顺序指明每张图的职责，不能把合成拼板当作多图。用当前通道确认过的图号语法。以场景内实际发生的有先后顺序的动作描述视频。
+1. 概要。时长、原作视觉风格、本段情绪变化及最终动作。
+2. 绑定。按输入顺序逐张说明负责人物身份、衣着或空间。沿用当前 Updream 通道实际支持的图号表达，不照搬其他 API 字段。
+3. 声画。写说话人、韩语台词、音色、气口、听者反应和现场声。保留纯净画面，原片无字幕、气泡、BGM 或水印。音乐和字幕留在后期表。
+4. 连续表演。上段实际状态、发起动作、接触受力、对方反应、运镜方向、最后动作和剪接余量。核心构图精确控制，过程以动作因果为主。别逐秒强塞切镜。检查接触点、手脚、道具换手和走位。
 
-```text
-参考 1 管人物脸与衣着，参考 2 管对手，参考 3 管空间，参考 4 管动作起势
-画风与构图 / 镜头方向 / 角色重心、视线与接触点
-起势 → 主动作 → 被动反应 → 落点和剪接余量
-说话人 + 韩语原句 + 语气节奏 + 对方闭口反应 + 现场声
-无字幕、气泡、配乐、署名、拟声字、拼板与漫画格线
-```
+## 2. 画布和只读预检
 
-不要把可灵的音频参考支持与实际输出有无人声混为一谈。实际回片检查音轨和韩语，缺声或错声再做配音方案，避免为一行对白重拍整段。
+使用前看 `updream project --help` 及当前 model get。确认账号空间与项目 ID。使用既有凭据，不把密钥写进脚本、参数或记录。若通道要求团队等额外参数而脚本未支持，先解决适配，不切换到其他账号。查 `canvas inspect --full --project PROJECT`。按场次分行，原格依据在左、人物与场景居中、视频输出在右。按输入图总高度估行距，避免重叠和跨行。复用已有图可建引用节点，不重复收费。只上传当前获准使用的必要素材。对同一批可逐项审、合批整理，每项单独记录。
 
-### 上画布与预检
+每项单独用一个 JOB 修订目录，先收齐 brief.md、request.md、handoff.json、reply.json，再由 Codex 写 plan.json。下例仅示结构，prompt 必须逐字取自实际 reply.json 的 text。author 为实际主创会话标识。图序与 roles 逐项对应，节点 ID 均为字符串。
 
-1. 通过 `updream project --help` 确认本项目，使用明确的 `--project`，团队项目核实工作区。`updream model get seedream-5.5 --type image` 与 `updream model get kling-v4-5 --type video` 按需核实字段、图数、档位、时长。用 CLI 既有凭据，不把密钥写入命令、配置或记录。不显示签名 URL。先读真实帮助和示例，接口变化时按当前能力校正。
-2. `updream canvas inspect --full --project PROJECT` 检查已有任务和坐标。按场次分行，原格 → 人物、场景和道具 → 关键帧 → 视频输出。上游在左、下游在右。按本行最高节点或参考图总高度加间隔推算下一行。复用图片可用已有结果再建只读引用节点，不重复生成。核实 `asset upload --help` 后只上传必要图，`node create --type image --cover-url ...` 放置参考。生成前审核画布与提示词。
-3. 每个图或视频任务一个独立修订目录。创建 plan.json，项目和节点 ID 为字符串。参考数组按提示词图序填已核准的真实图像节点 ID。图片任务 kind 为 image，省略 seconds。例子只示范结构。
-   
 ```json
-{"project":"12345","kind":"video","seconds":5,"refs":["301","302","303"],"prompt":"参考1定男主脸，参考2定女主，参考3定门廊。她疾步追上，他缩肩格挡，衣袖回弹后两人停住对视。脚步和衣料声，无字幕、气泡或音乐。"}
+{"project":"12345","revision":"SEG03-v2","author":"创作会话标识","kind":"video","seconds":5,"refs":["301","302"],"roles":["character","scene"],"previous":null,"entry":"独立开场，手在门把上","exit":"人走出门，门还在回弹","prompt":"实际反重力回稿全文"}
 ```
 
-4. `python -B "S/scripts/updream_plan.py" "JOB/plan.json"` 只读模型与画布，生成本地 config.json、params.json 和指纹。图像固定 seedream-5.5、1K、16:9、单图、reference_images。动画固定 kling-v4-5、i2v、16:9、480p、ref_images 多图。不得混入首尾帧。指纹或图序改变要重审。
-5. 从 plan 传入完整原提示词创建输出节点，`updream node create --type KIND --model MODEL --prompt PROMPT --node-config-json JOB/config.json --x X --y Y --width 768 --height 432 --ratio 16:9 --project PROJECT`。依次 `updream connection add --from INPUT --to OUTPUT --project PROJECT`。确认所有边 is_reference。再运行 `python -B "S/scripts/updream_plan.py" "JOB/plan.json" --check OUTPUT`，核对实际设置、任务、引用、位置，保存 checked.json 和复用的 key.txt。这个脚本绝不发单。
-6. 对指纹一致的候审件独立审核。复核模型价格、参考图数限制、总预算、已花、冻结、重试额度和余额，不硬编码旧价。检查同项目历史是否已有相同结果、进行中或失败待退款的任务。每个修订只允许一个提交者。
-7. 已获生成授权且审核通过时，由总导演直接执行以下命令。先把项目、指纹、费用和幂等键写入本地 submitted.json。KEY 取 key.txt 原值。立即保存完整回执为 receipt.json，敏感地址不进入用户报告。
+- 图片任务 kind 为 image，purpose 只能为 character 或 scene，与交接阶段一致，不填 seconds，refs 至少有一张源图。图片采用 seedream-5.5、1K、16:9、单图。视频采用 kling-v4-5、i2v、16:9、480p、独立 ref_images，至少两张且不超过当前上限。禁止混用首尾帧。模型可用参数现场核对。
+- previous 为 null 仅限真正的首段或独立场，欧阳评委核实原因。有依赖时 previous 填上段实片验收文件的相对路径，另写 previous_revision 和 previous_state，分别对应其 revision 和 out_state。上段实物和接点改变后，先让反重力重核起势再审。不得为提前提交而取消依赖。
+- 运行 `python -B "S/scripts/updream_plan.py" "JOB/plan.json"`，只读模型和画布，在本地保存 config.json、params.json、fingerprint.json。摘要涵盖计划、参数、回稿、上游验收。原文、图序或落点变化另建修订目录。
+- Codex 按当前帮助创建输出节点。`updream node create --type KIND --model MODEL --prompt PROMPT --node-config-json JOB/config.json --x X --y Y --width 768 --height 432 --ratio 16:9 --project PROJECT`。用参数数组传实值，避免 shell 更改换行或引号。依次 `updream connection add --from INPUT --to OUTPUT --project PROJECT`。检查每条边为参考边。
+- 运行 `python -B "S/scripts/updream_plan.py" "JOB/plan.json" --check OUTPUT`，保存实际节点、指纹与模型到 checked.json。本步骤不发单，不代表欧阳独审或生成许可。
+
+## 3. 两份独立记录
+
+**欧阳评委**核实画布、实物、相邻镜头、预算、可拍性和授权修改后，在 JOB 写 review.json。七项按检查表顺序填写真实分数、证据和时间码。若审核者无写权限，由 Codex 原样保存其回复并附原始来源，不得代打分。下面示例故意不可放行。
+
+```json
+{"scope":"preflight","panel":"ouyang","reviewer":"独立审核会话标识","decision":"pending","revision":"SEG03-v2","node":"实际输出节点","digest":"checked.json 的 digest","scores":[],"evidence":[],"m7":"本次差异、接点及修订记录","continuity_checked":false}
+```
+
+同一批可以共用一个未参与制作的独立审核会话。每项分别留会话标识、指纹、七条 evidence 和七个 scores，不能用总评替代。通过后 decision 为 pass，continuity_checked 才能为 true。每次回片另写 take.json，沿用 panel、reviewer、decision、scores、evidence 字段并按实物重新评分，添加 scope 为 take、author、revision、viewed、timecode 和 out_state。完整实看听后 viewed 才能为 true，timecode 给出源片可用区间，out_state 为最后可用动作、人物与声画状态。证据不足和仅有抽样时不能填已验证。
+
+**Codex**核对已获授权的范围、剩余预算、实时报价、图序、上游实物及历史。每个 JOB 写 execution.json。cost 为本项预计积分，remaining 为扣除已花和冻结后的本次可用授权额度。纯价格变化重新核预算。无明确数字上限时以本次获准方案实际估价和余额中较低值约束，不能拿余额冒充授权。单一执行者串行核账。
+
+```json
+{"node":"同一输出节点","digest":"同一指纹","authorized":false,"basis":"本轮授权范围和出处","history_clear":false,"inputs_checked":false,"cost":null,"remaining":null}
+```
+
+三项布尔值须逐一核实，缺任一项不执行。脚本核对记录和实时画布，无法替人判断原图内容、授权真伪或审核身份。独审结论不能放宽用户预算。
+
+## 4. 最终检查和单项提交
 
 ```text
-updream node generate OUTPUT --kind KIND --model MODEL --params-json JOB/params.json --idempotency-key KEY --project PROJECT
-updream task get TASK_ID --project PROJECT
+python -B "S/scripts/release.py" "JOB"
 ```
 
-8. 按原任务号等终态并核实落到画布的实际结果。超时先查画布、回执和冻结，未决时不重发。同请求在确认确需重试时沿用原键。失败先归因并核对费用，修正后另开修订并重审。相同问题再次发生时暂停该类任务，先处理其他镜头。预算外补拍另行确认。
+先运行上面的只读检查。只在当前确实需要制作且已获授权、独立审查和工程复核都通过时，由 Codex 在该命令末尾加 `--execute`，付费提交这一项。不得绕开此入口直接发单。脚本重读实际画布并核余额，在提交前独占写 submitted.json，沿用单项幂等键并保留 receipt.json。检查真实冻结额和返回状态。任何异常先查原节点、回执和预算，不删除标记、不自动重试。按 `updream task get TASK_ID --project PROJECT` 追原任务到终态。失败先查原因和解冻，重试、补拍、付费修复均需重新独审。不要并发重复投同一段。
 
-## 到片验收
+## 5. 到片验收
 
-使用正式回传的可用素材。保留原始文件和实际时码。先拍一段最难且可入片的表演，通过后再拍同类动作。逐段实速看听，逐帧看开头 7–12 帧，疑似拼板残影时检查到首个纯净全屏帧。分别标记画面入点和可用原声，不固定裁掉半秒。核角色变脸、动作断裂、手脚、服装、口型、人物音色和漏词。保留每个片段的可用帧区间 [入帧, 出帧) 和问题时码。先调剪点、换实拍反应、局部修正，缺少关键动作才最小范围补拍。
+先检查现有素材，难动作优先选择能进正片的短段验证。每段正式回片和替换片都由欧阳 M4/M5 实速看听，检查片头最初 7–12 帧，疑似残影继续找到首个纯净帧。原始声画入点分别记录，不能固定裁半秒。查变脸、手脚、口型、音色、衣饰、动作与声画同步。保存原片和 take.json。未获可用落点，暂停依赖段。已有相邻片则试接动作与反应，必要时试声音先入或延续。先用现有动态素材修复，确实缺失剧情动作才提最短补拍方案。

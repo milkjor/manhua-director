@@ -6,6 +6,7 @@ import subprocess
 from pathlib import Path
 from uuid import uuid4
 from routes import model
+from handoff import collect
 
 def need(ok,msg):
     if not ok:
@@ -29,6 +30,9 @@ def inputs(plan,canvas,m):
     ids=plan["refs"]
     need(isinstance(ids,list) and all(isinstance(x,str) for x in ids),"参考图 ID 要用字符串数组")
     need(len(ids)>=(2 if k=="video" else 1) and len(ids)==len(set(ids)),"缺少独立参考图或重复节点")
+    if k=="video":
+        maximum=m.get("operation_constraints",{}).get("image_to_video",{}).get("images",{}).get("max",9)
+        need(len(ids)<=min(maximum,9),"超过可灵多图上限")
     urls=[nodes[x]["cover_url"] for x in ids]
     need(all(isinstance(u,str) and u.startswith("https://") for u in urls) and len(set(urls))==len(urls),"缺失或重复图像")
     need(all(nodes[x].get("node_type",nodes[x].get("type"))=="image" for x in ids),"引用须是图像节点")
@@ -70,6 +74,51 @@ def verify(plan,canvas,m,out,cfg,params):
 def read(p):
     return json.loads(p.read_text(encoding="utf-8-sig"))
 
+def nonempty(x):
+    return isinstance(x,str) and bool(x.strip())
+
+def grade(record,creator):
+    need(record.get("decision")=="pass" and record.get("panel")=="ouyang","未获欧阳独立审核通过")
+    who=record.get("reviewer")
+    need(nonempty(who) and nonempty(creator) and who.strip().casefold()!=creator.strip().casefold(),
+         "缺少作者或独立审核会话标识，禁止自审")
+    marks=record.get("scores")
+    need(isinstance(marks,list) and len(marks)==7 and all(type(x) in (int,float) and 7.5<=x<=10 for x in marks),
+         "独审需要七项各 7.5–10 分")
+    observations=record.get("evidence")
+    need(isinstance(observations,list) and len(observations)==7 and all(map(nonempty,observations)),
+         "七项需分别写明依据")
+
+def editorial(folder,plan):
+    reply=collect(folder)
+    k=plan["kind"]
+    expected="video" if k=="video" else plan.get("purpose")
+    need(expected in ("character","scene","video") and (k!="image" or expected!="video"),
+         "仅生成人物图和场景图")
+    need(reply["stage"]==expected and reply["revision"]==plan.get("revision"),"回稿阶段或版本不一致")
+    need(reply["text"]==plan["prompt"],"提示词与 Gemini 回稿不一致，修订须重新交接")
+    need(nonempty(plan.get("author")),"缺少主创会话标识")
+    take=None
+    if k=="video":
+        roles=plan.get("roles")
+        need(isinstance(roles,list) and len(roles)==len(plan["refs"]) and all(r in ("character","scene") for r in roles),
+             "每张参考图只绑定一个人物或场景职责")
+        need("previous" in plan and nonempty(plan.get("entry")) and nonempty(plan.get("exit")),
+             "请标明上游依赖、开场与结尾")
+        if plan["previous"] is not None:
+            need(nonempty(plan["previous"]),"需填写上段实片验收文件")
+            take=read(folder/plan["previous"])
+            grade(take,take.get("author"))
+            need(take.get("scope")=="take" and nonempty(take.get("revision")) and nonempty(take.get("timecode")) and
+                 nonempty(take.get("out_state")) and take.get("viewed") is True,
+                 "上段实片尚无已核验时间码或落点")
+            need(take["revision"]==plan.get("previous_revision") and take["out_state"]==plan.get("previous_state"),
+                 "上段实际版本或落点已变，先复核接戏")
+    return [reply,take]
+
+def fingerprint(plan,params,context):
+    return hashlib.sha256(json.dumps([plan,params,context],sort_keys=True,ensure_ascii=False,allow_nan=False).encode()).hexdigest()
+
 def put_once(p,obj):
     if p.exists():
         need(read(p)==obj,"结果已变化，请建新修订目录 "+p.name)
@@ -85,10 +134,11 @@ def main():
     plan=read(a.plan)
     folder=a.plan.resolve().parent
     need(isinstance(plan["project"],str) and plan["project"].isdigit(),"请指定已核对的项目 ID")
+    context=editorial(folder,plan)
     m=model(plan["kind"])
     canvas=fetch(plan["project"])
     cfg,params=inputs(plan,canvas,m)
-    digest=hashlib.sha256(json.dumps([plan,params],sort_keys=True,ensure_ascii=False).encode()).hexdigest()
+    digest=fingerprint(plan,params,context)
     if (folder/"receipt.json").exists() or (folder/"submitted.json").exists():
         raise ValueError("此目录已有提交记录，核对任务进度，勿重复下单")
     if a.check:
@@ -99,7 +149,7 @@ def main():
         if not (folder/"key.txt").exists():
             with (folder/"key.txt").open("x",encoding="utf-8") as f:
                 f.write(str(uuid4()))
-        print("参数和画布通过，尚未生成。另核图数上限、费用、授权、独审与历史任务。")
+        print("仅技术预检通过。独立评委写入 review.json 后由 Codex 用 release.py 复核。")
     else:
         for name,data in [("fingerprint",digest),("config",cfg),("params",params)]:
             put_once(folder/(name+".json"),data)

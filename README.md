@@ -1,6 +1,18 @@
 # 漫改总导演 · manhua-director
 
-给 Codex 一集漫画，按原作写戏，调度分镜和多图动画，完成独立审片及无水印交付。也支持只审剧本、只做资产、局部返修和断点续做。
+给 Codex 一集漫画，按原作写戏、调度多图动画、独立审片并无水印交付。也支持只审剧本、只做资产、局部返修和断点续做。
+
+## 三方工作流
+
+| 角色 | 分工 |
+|---|---|
+| Codex 总导演、总剪辑 | 读原作，维护 STORY.md，操作 Updream 画布、扩图和连线，复核积分、提交任务、ChatCut 后期与交付 |
+| Gemini 反重力编剧、执行导演 | 在一条主创会话中写剧本、文字分镜、人物与场景提示词、连续视频提示词，按实片交接状态修订 |
+| 欧阳独立评委 | 用欧阳系列技能在未参与制作的会话独立审查，付费前逐项看版本，回片后逐段试接，成片另开盲审 |
+
+**人物图和场景图直接送独立多图参考。** 保留文字分镜，不生成分镜图、关键帧、独立道具图或拼板。每段实际可用的结尾决定下一段如何开始。M7 在创作、交接和付款前逐项复核，任一维度低于 7.5 分就退回。
+
+[三方如何交接及纠偏](manhua-director/references/collaboration.md) · [单项审核与付费前检查](manhua-director/references/production.md)
 
 **[主入口](manhua-director/SKILL.md) · [编剧与调度](manhua-director/references/story.md) · [多图动画](manhua-director/references/production.md) · [精剪与高清交付](manhua-director/references/post.md) · [阶段和独审](manhua-director/references/checkpoints.md)**
 
@@ -20,7 +32,16 @@
 
 将仓库内的 `manhua-director` 子目录完整复制到 `$CODEX_HOME/skills/`。未设置 CODEX_HOME 时使用 `~/.codex/skills/`。保留原有安装的备份。打开新会话后以 `$manhua-director` 调用。适用 Python 3.10+，最终解码复核需 PyAV。另需已登录的 Updream CLI、ChatCut Desktop 工具连接、独立审核能力及本地授权曲库。
 
-本仓库提供调度规则和辅助脚本。不会附带第三方 Skill、原漫画、音视频、账号或商业文档。脚本承担索引、记录、依赖读取、参数预检和解码，实际审稿、调用生成、剪辑与完整视听由 Codex 按阶段完成。单独运行 doctor 或参数脚本不会发起付费任务。
+本仓库提供调度规则和辅助脚本，第三方 Skill、漫画、创作资料、音视频和账号由使用者在本机配置。请按各自授权使用。反重力需要已登录的客户端及适用的 agentapi，接口不可用时可以文件交接。检测到程序不表示已能发送。实际运行仍需 Codex、Gemini、独立审核任务和剪辑工具协作。
+
+**费用与数据**　doctor、pack、collect、参数预检和默认 release 不提交生成。handoff.py dispatch 会向反重力投递本机简报路径，可能使用模型额度。仅在获得对应授权后使用。release.py 与 --execute 同用会提交单项付费生成，先核实独审、预算和实时画布。审核与授权记录由执行方核实，脚本不鉴别人员身份。自动化测试使用虚拟素材与模拟接口，不发单。
+
+旧工程可沿用既有目录、回执和时间线。新提交项在独立修订目录完成交接和独审，不重复生成历史成功任务。
+
+```shell
+python -B manhua-director/scripts/routes.py route jury
+python -B -m unittest discover -s tests
+```
 
 ### 导演分镜扩展
 

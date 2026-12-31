@@ -7,9 +7,9 @@ from datetime import datetime,timezone
 from pathlib import Path
 from uuid import uuid4
 
-STEPS = ["原漫索引","剧情分析","中韩剧本","剧本审核","导演分镜","资产与关键帧","画布与预算",
+STEPS = ["原漫索引","剧情分析","中韩剧本","剧本审核","文字分镜","人物与场景","画布与预算",
          "动画生成","原片验收","剪辑工程","声音与字幕","480P盲审","1080P成片","交付与复核"]
-GATES = {4,5,6,7,9,12,14}
+GATES = {2,4,5,6,7,9,10,12,14}
 EXTS = {".jpg",".jpeg",".webp",".png",".gif",".tif",".tiff",".bmp",".avif",".pdf"}
 
 def check(test,message):
@@ -52,6 +52,15 @@ def run(a):
         check(not any(root.iterdir()),"已有其他项目文件，请另起空目录")
         for n,name in enumerate(STEPS,1):
             (root/f"{n:02}_{name}").mkdir()
+        (root/"STORY.md").write_text(
+            "# 本集主稿\n\n" + "\n\n".join("## "+s for s in (
+                "定稿版本和证据","原格、人物动机及不可改项","对白、音色和表演",
+                "本轮授权变化","参考图职责、镜号与段号","各段实际可用结尾及接点",
+                "评审记录与待验证项","任务回执与剩余预算","下一步与交接")),encoding="utf-8")
+        (root/"references").mkdir()
+        (root/"references"/"aesthetic-preferences.md").write_text(
+            "# 本集审美和质检标准\n\n## 原作风格与人物识别点\n\n## 空间、动作与声音\n\n## 本轮禁改项与验收依据\n",
+            encoding="utf-8")
         save(path,dict(source=str(src),inputs=files,next=1,history=[]))
     state=json.loads(path.read_text(encoding="utf-8-sig"))
     if a.op=="status":

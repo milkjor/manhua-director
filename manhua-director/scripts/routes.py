@@ -10,6 +10,7 @@ import sys
 import zipfile
 import xml.etree.ElementTree as ET
 from pathlib import Path, PurePosixPath
+from handoff import api as antigravity_api
 
 HOME = Path(os.environ.get("CODEX_HOME") or (Path.home()/".codex")).expanduser()
 CONFIG = HOME/"manhua-director.local.json"
@@ -17,12 +18,20 @@ ROOTS = (HOME/"skills", Path.home()/".agents"/"skills")
 STAGES = {
     "story": ["ouyang-ai-film-router","ouyang-story-director","novel-humanize","shuorenhua","C1"],
     "shots": ["story-to-screen","ouyang-styleboard-previs","rhtv-director-spec","kling-v45-preview-multi-image-ref-video","kling-v45-preview-prompt"],
-    "assets": ["rhtv-director-spec","ouyang-frame-qa-surgeon"],
+    "assets": ["rhtv-director-spec","ouyang-styleboard-previs","ouyang-frame-qa-surgeon"],
     "shoot": ["kling-v45-preview-multi-image-ref-video","kling-v45-preview-prompt","kling-v45-preview-intro-trim"],
     "cut": ["chatcut-short-film-guide","short-drama-finishing","chatcut-audio","BGM"],
     "review": ["ouyang-frame-qa-surgeon","short-drama-finishing"],
     "repair": ["ouyang-anti-inertia-breaker","ouyang-taste-radar","chatcut-color-grading","chatcut-lipsync","chatcut-doctor"]
 }
+
+# M7 runs before each transfer. The judging session reads a separate route.
+STAGES["jury"]=["ouyang-ai-film-router","ouyang-anti-inertia-breaker","ouyang-styleboard-previs",
+                "ouyang-story-director","ouyang-frame-qa-surgeon"]
+for stage in ("story","shots","assets","shoot","cut","review"):
+    STAGES[stage]=list(dict.fromkeys(STAGES[stage]+["ouyang-anti-inertia-breaker"]))
+STAGES["shoot"]+=["ouyang-story-director","ouyang-frame-qa-surgeon"]
+STAGES["cut"]+=["ouyang-frame-qa-surgeon"]
 
 def paths():
     cfg = json.loads(CONFIG.read_text(encoding="utf-8-sig"))["paths"] if CONFIG.is_file() else {}
@@ -150,6 +159,7 @@ def main():
     keys=STAGES[args.stage] if args.cmd=="route" else list(found)
     if args.cmd=="doctor":
         print("config:",CONFIG,"\nupdream:",shutil.which("updream"))
+        print("Antigravity:", "检测到本机接口，未验证登录或投递" if antigravity_api() else "使用文件交接")
     missing=[]
     for name in keys:
         p=found[name]
@@ -162,12 +172,15 @@ def main():
                              "frameworks/storyboard-method.md","frameworks/av-language-core.md","templates/shot-list-template.md"):
                     if not read_book(name,p,item).strip():
                         raise ValueError(item)
+            if name=="ouyang-anti-inertia-breaker":
+                if not read_book(name,p,"references/anti-inertia-templates.md").strip():
+                    raise ValueError("M7 templates")
             if name=="BGM" and not any(f.suffix.lower() in (".wav",".mp3",".flac",".m4a",".ogg",".aac") for f in p.rglob("*") if f.is_file()):
                 raise ValueError("empty music library")
             print(name,"=>",p)
         except Exception as exc:
             print(name,"=> UNAVAILABLE",type(exc).__name__)
-            if name not in STAGES["repair"]:
+            if name not in STAGES["repair"] or name in STAGES["jury"]:
                 missing.append(name)
     if getattr(args,"live",False):
         for k in ["image","video"]:
