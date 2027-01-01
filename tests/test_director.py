@@ -18,6 +18,7 @@ import updream_plan as up
 import episode
 import routes
 import film_gate as gate
+import skill_rules as skills
 from types import SimpleNamespace
 
 def put(path,obj):
@@ -33,6 +34,28 @@ class Director(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         self.job=Path(tmp.name)
         self.enter_mocks()
+        for mock in [patch.object(routes,"paths",return_value={}),
+                     patch.object(skills,"source",side_effect=lambda k,f: "Test clause for "+k+" with details.")]:
+            mock.start()
+            self.addCleanup(mock.stop)
+
+    def packet(self,stage,v=1,item="S01"):
+        packet=skills.template(item,stage,v)
+        for key,entry in packet["clauses"].items():
+            entry["quote"]="Test clause for "+key
+        return packet
+
+    def proof(self,packet,actor):
+        record=skills.proof_template(packet,actor)
+        record["applied"]={key:f"{actor} shot S01: evidence {i}" for i,key in enumerate(packet["clauses"])}
+        return record
+
+    def event(self,db,stage,action,actor,item="S01"):
+        v=gate.run(db,item,stage)["v"]+int(action=="make")
+        rules=self.packet(stage,min(3,max(1,v)),item)
+        proof=self.proof(rules,actor) if actor in skills.MODELS else None
+        return gate.run(db,item,stage,action,actor,"fixture",rules=rules,proof=proof)
+
 
     def enter_mocks(self):
         # Deny any network-capable subprocess even if mocks go out of sync.
@@ -48,7 +71,7 @@ class Director(unittest.TestCase):
         def advance(stage,v,done):
             maker,reviewer=gate.ROLES[stage]
             def action(a,name):
-                return gate.run(self.db,"S01",stage,a,name,"fixture")
+                return self.event(self.db,stage,a,name)
             for n in range(1,v+1):
                 if n==3 and stage in gate.PAID_MEDIA:
                     action("allow-third","human")
@@ -65,7 +88,10 @@ class Director(unittest.TestCase):
         advance(kind,attempt,False)
         (job/"brief.md").write_text("本次只核门把动作",encoding="utf-8")
         revision=f"S01-v{prompt_version}"
+        packet=self.packet(kind+"-prompt",prompt_version)
+        put(job/"rules.json",packet)
         reply=h.pack(job,"video" if kind=="video" else "scene",revision)
+        reply.update(self.proof(packet,"gemini"))
         reply.update(intent="门被推开",text="A light through the doorway.",changes="调整动作",risks="门轴")
         put(job/"reply.json",reply)
         plan=dict(project="101",item="S01",attempt=attempt,prompt_version=prompt_version,author="test-writer",revision=revision,refs=["11","12"],kind=kind,prompt=reply["text"])
@@ -74,7 +100,10 @@ class Director(unittest.TestCase):
         else:
             plan["purpose"]="scene"
         if previous:
-            take=opinion("take")
+            for action,actor in [("make","gemini"),("deliver","gemini"),("review","codex"),("pass","codex")]:
+                self.event(self.db,"video",action,actor,"S00")
+            take=dict(opinion("take"),item="S00")
+            take.update(self.proof(self.packet("video",1,"S00"),"codex"))
             take.update(author="test-writer",attempt=1,revision="last-v1",viewed=True,timecode="00:03.000",out_state="左手碰到门把")
             put(job/"take.json",take)
             plan.update(previous="take.json",previous_revision=take["revision"],previous_state=take["out_state"])
@@ -91,6 +120,10 @@ class Director(unittest.TestCase):
         ticket=dict(node="30",model=model["value"],digest=dg)
         panel="human" if prompt_version==3 else gate.ROLES[kind+"-prompt"][1]
         review=dict(opinion("preflight",panel),revision=revision,node="30",digest=dg,m7="原动作不变",continuity_checked=True)
+        if panel=="human":
+            review["skill_id"]=skills.fingerprint(packet)
+        else:
+            review.update(self.proof(packet,panel))
         budget=dict(authorized=True,basis="fixture",digest=dg,node="30",cost=2,remaining=2,
                     inputs_checked=True,history_clear=True)
         for key,data in [("review",review),("execution",budget),("checked",ticket),("params",params),
@@ -199,7 +232,8 @@ class Director(unittest.TestCase):
         put(self.job/"episode.json",{"next":3})
         (self.job/"work").mkdir()
         self.db=self.job/"work"/"film-gate.sqlite3"
-        gate.run(self.db,"S01","image-prompt","make","gemini","fixture")
+        self.event(self.db,"image-prompt","make","gemini")
+        put(self.job/"rules.json",self.packet("image-prompt"))
 
     def test_cast_checks_wrong_stage_and_cross_folder(self):
         self.draft_setup()
@@ -208,14 +242,15 @@ class Director(unittest.TestCase):
                 folder=self.job/str(i)
                 folder.mkdir()
                 (folder/"brief.md").write_text("test",encoding="utf-8")
-                h.pack(folder,stage,revision)
+                put(folder/"rules.json",self.packet("image-prompt"))
                 with self.assertRaises(ValueError):
-                    h.cast(folder,"S01")
+                    h.pack(folder,stage,revision)
             proc.assert_not_called()
             for i in range(2):
                 folder=self.job/f"new{i}"
                 folder.mkdir()
                 (folder/"brief.md").write_text(f"test{i}",encoding="utf-8")
+                put(folder/"rules.json",self.packet("image-prompt"))
                 header=h.pack(folder,"scene","S01-v1")
                 if i==0:
                     gate.reserve_draft(folder,"s01",header)
@@ -227,7 +262,8 @@ class Director(unittest.TestCase):
 
     def test_no_auto_delivery_and_no_stale_reply(self):
         (self.job/"brief.md").write_text("原稿",encoding="utf-8")
-        task=h.pack(self.job,"script","r1")
+        put(self.job/"rules.json",self.packet("story"))
+        task=h.pack(self.job,"script","S01-v1")
         self.assertFalse((self.job/"dispatch.started").exists())
         put(self.job/"reply.json",dict(task,request="other",intent="x",text="x",risks="x",changes="x"))
         with self.assertRaises(ValueError):
@@ -250,9 +286,140 @@ class Director(unittest.TestCase):
             with self.assertRaises(ValueError):
                 episode.run(record)
             record.scores=[8]*7
+            with self.assertRaisesRegex(ValueError,"item"):
+                episode.run(record)
+            record.item=["S01"]
+            for a,actor in [("make","gemini"),("deliver","gemini"),("review","codex"),("pass","codex")]:
+                self.event(root/"work"/"film-gate.sqlite3","story",a,actor)
             episode.run(record)
             episode.run(SimpleNamespace(root=root,source=src,op="init"))
             self.assertEqual(h.read(root/"episode.json")["next"],3)
+
+    def test_skill_sources_required_for_both_roles(self):
+        self.assertEqual(set(skills.ROUTE),set(gate.ROLES))
+        db=self.job/"log.db"
+        for stage,(maker,reviewer) in gate.ROLES.items():
+            with self.assertRaisesRegex(ValueError,"Skill"):
+                gate.run(db,"S01",stage,"make",maker,"fixture")
+            for key in [skills.DIRECTOR,skills.required(stage)[1],skills.required(stage)[-1]]:
+                data=self.packet(stage)
+                del data["clauses"][key]
+                with self.assertRaisesRegex(ValueError,"Skill"):
+                    gate.run(db,"S01",stage,"make",maker,"fixture",rules=data)
+            self.event(db,stage,"make",maker)
+            self.event(db,stage,"deliver",maker)
+            with self.assertRaisesRegex(ValueError,"Skill"):
+                gate.run(db,"S01",stage,"review",reviewer,"fixture")
+            self.assertEqual(gate.run(db,"S01",stage)["reviews"],0)
+
+    def test_wrong_version_fabricated_or_different_quote(self):
+        self.draft_setup()
+        self.event(self.db,"image-prompt","deliver","gemini")
+        for value in ("","not present","Test clause"):
+            packet=self.packet("image-prompt")
+            packet["clauses"][skills.DIRECTOR]["quote"]=value
+            with self.assertRaisesRegex(ValueError,"Skill"):
+                gate.run(self.db,"S01","image-prompt","review","claude","test",rules=packet)
+        with self.assertRaisesRegex(ValueError,"Skill"):
+            gate.run(self.db,"S01","image-prompt","review","claude","test",rules=self.packet("image-prompt",2))
+
+    def test_no_evidence_and_maker_copy_are_blocked(self):
+        self.draft_setup()
+        stage="image-prompt"
+        with self.assertRaisesRegex(ValueError,"Skill"):
+            gate.run(self.db,"S01",stage,"deliver","gemini","done")
+        self.event(self.db,stage,"deliver","gemini")
+        self.event(self.db,stage,"review","claude")
+        packet=self.packet(stage)
+        copy=self.proof(packet,"gemini")
+        judge=self.proof(packet,"claude")
+        for bad in [None,copy,dict(judge,applied=copy["applied"]),dict(judge,applied={}),dict(judge,skill_id="stale"),
+                    dict(judge,applied=dict.fromkeys(judge["applied"],"All good."))]:
+            with self.assertRaises(ValueError):
+                gate.run(self.db,"S01",stage,"pass","claude","done",proof=bad)
+        self.event(self.db,stage,"pass","claude")
+
+    def test_cast_includes_real_rules_and_no_bare_reply(self):
+        self.draft_setup()
+        (self.job/"brief.md").write_text("fixture",encoding="utf-8")
+        head=h.pack(self.job,"scene","S01-v1")
+        body=(self.job/"request.md").read_text(encoding="utf-8")
+        for key in skills.required("image-prompt"):
+            self.assertIn("Test clause for "+key,body)
+        put(self.job/"reply.json",dict(head,intent="x",changes="x",risks="x",text="text"))
+        with self.assertRaisesRegex(ValueError,"Skill"):
+            h.collect(self.job)
+
+    def test_paid_release_rechecks_skill_versions(self):
+        self.job_fixture()
+        with patch.object(skills,"source",return_value="Skill source changed"):
+            with self.assertRaisesRegex(ValueError,"Skill"):
+                rel.execute(self.job)
+        self.assertFalse((self.job/"submitted.json").exists())
+
+    def test_shared_excerpts_no_self_review_leak(self):
+        packet=self.packet("image-prompt")
+        maker=skills.directions(packet,"gemini")
+        audit=skills.directions(packet,"claude",True)
+        for entry in packet["clauses"].values():
+            self.assertIn(entry["quote"],maker)
+            self.assertIn(entry["quote"],audit)
+        self.assertIn(skills.fingerprint(packet),audit)
+        self.assertNotIn(skills.MODELS["gemini"],audit)
+        self.assertIn(skills.MODELS["claude"],audit)
+        self.assertNotIn(skills.MODELS["claude"],maker)
+
+    def test_old_drafts_readable_but_cannot_be_dispatched(self):
+        self.draft_setup()
+        (self.job/"brief.md").write_text("fixture",encoding="utf-8")
+        header,body=h.message(self.job,"scene","S01-v1",2)
+        put(self.job/"handoff.json",header)
+        (self.job/"request.md").write_text(body,encoding="utf-8")
+        with self.assertRaisesRegex(ValueError,"旧稿"):
+            h.cast(self.job,"S01")
+        put(self.job/"reply.json",dict(header,text="old",intent="x",changes="x",risks="x"))
+        self.assertEqual(h.collect(self.job)["text"],"old")
+        with self.assertRaisesRegex(ValueError,"旧稿"):
+            up.editorial(self.job,{"kind":"image"})
+
+    def test_revision_cannot_reuse_old_skill_evidence(self):
+        db=self.job/"log.db"
+        for action,who in [("make","gemini"),("deliver","gemini"),("review","codex"),
+                           ("revise","codex"),("make","gemini")]:
+            self.event(db,"story",action,who)
+        old=self.proof(self.packet("story"),"gemini")
+        with self.assertRaisesRegex(ValueError,"Skill"):
+            gate.run(db,"S01","story","deliver","gemini","fixture",proof=old)
+        self.assertEqual(gate.run(db,"S01","story")["state"],"making")
+
+    def test_previous_take_must_match_actual_skill_approval(self):
+        self.job_fixture(previous=True)
+        self.change("take",skill_id="obsolete")
+        with self.assertRaisesRegex(ValueError,"Skill"):
+            rel.preflight(self.job)
+
+    def test_review_must_match_actual_skill_approval(self):
+        self.job_fixture()
+        applied=h.read(self.job/"review.json")["applied"]
+        applied[skills.DIRECTOR]="different evidence from another record"
+        self.change("review",applied=applied)
+        with self.assertRaisesRegex(ValueError,"Skill"):
+            rel.preflight(self.job)
+
+    def test_no_old_approval_for_script_or_blind_screening(self):
+        (self.job/"work").mkdir()
+        db=self.job/"work"/"film-gate.sqlite3"
+        proof=self.job/"test.md"
+        proof.write_text("fixture",encoding="utf-8")
+        for step,prior,stage in [(4,2,"story"),(12,10,"edit")]:
+            maker,reviewer=gate.ROLES[stage]
+            for action,name in [("make",maker),("deliver",maker),("review",reviewer),("pass",reviewer)]:
+                self.event(db,stage,action,name)
+            old=gate.verify_record(self.job,stage,"S01")
+            put(self.job/"episode.json",{"next":step,"history":[{"step":prior,"skills":[old]}]})
+            record=SimpleNamespace(root=self.job,op="record",step=step,evidence=proof,scores=[9]*7,item=["S01"])
+            with self.assertRaisesRegex(ValueError,"复用"):
+                episode.run(record)
 
     def test_routes(self):
         self.assertIn("ouyang-styleboard-previs",routes.STAGES["assets"])
@@ -295,7 +462,7 @@ class Director(unittest.TestCase):
     def test_reopen_retains_history_and_limits(self):
         db=self.job/"work.db"
         def action(a,who):
-            return gate.run(db,"S01","video",a,who,"fixture")
+            return self.event(db,"video",a,who)
         for v in (1,2):
             self.assertEqual(action("make","gemini")["v"],v)
             action("deliver","gemini")
@@ -347,7 +514,7 @@ class Director(unittest.TestCase):
         for stage,(maker,reviewer) in gate.ROLES.items():
             self.assertNotEqual(maker,reviewer)
             def action(a,name):
-                return gate.run(db,"S01",stage,a,name,"test evidence")
+                return self.event(db,stage,a,name)
             for n in (1,2):
                 action("make",maker)
                 action("deliver",maker)
@@ -371,6 +538,7 @@ class Director(unittest.TestCase):
         (self.job/"brief.md").write_text("只写一段文字",encoding="utf-8")
         head=h.pack(self.job,"scene","S01-v1")
         reply=dict(head,intent="灯",text="一盏灯",changes="初稿",risks="待看图")
+        reply.update(self.proof(self.packet("image-prompt"),"gemini"))
         stdout=(json.dumps(reply)+"\n\n[接下来] 待审\n[会话 ID：antigravity:demo-01]").encode()
         with patch.object(h,"cast_path",return_value=Path("cast.py")), \
              patch("subprocess.run",return_value=SimpleNamespace(stdout=stdout,stderr=b"",returncode=0)) as proc, redirect_stdout(io.StringIO()):

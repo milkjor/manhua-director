@@ -1,5 +1,7 @@
 """Deterministic input order, episode checkpoints, and release evidence."""
 import argparse
+import sqlite3
+from film_gate import verify_record
 import json
 import re
 import sys
@@ -10,6 +12,8 @@ from uuid import uuid4
 STEPS = ["原漫索引","剧情分析","中韩剧本","剧本审核","文字分镜","人物与场景","画布与预算",
          "动画生成","原片验收","剪辑工程","声音与字幕","480P盲审","1080P成片","交付与复核"]
 GATES = {2,4,5,6,7,9,10,12,14}
+CHECKPOINTS={2:"story",4:"story",5:"shot",6:"image",7:"video-prompt",9:"video",
+             10:"edit",11:"audio",12:"edit",14:"export"}
 EXTS = {".jpg",".jpeg",".webp",".png",".gif",".tif",".tiff",".bmp",".avif",".pdf"}
 
 def check(test,message):
@@ -84,6 +88,17 @@ def run(a):
                 check(a.scores and len(a.scores)==7 and all(0<=x<=10 for x in a.scores),"独审必须有七项有效分数")
                 passed=min(a.scores)>=7.5
                 entry.update(scores=a.scores)
+            if passed and i in CHECKPOINTS:
+                items=getattr(a,"item",None)
+                check(items,"请用 --item 指定本阶段已验收的交付编号")
+                entry["skills"]=[verify_record(root,CHECKPOINTS[i],item) for item in items]
+                # A story analysis cannot sign off a script, nor a rough cut a blind screening.
+                previous={4:2,12:10}.get(i)
+                if previous:
+                    used={r["skill_id"] for h in state["history"] if h["step"]==previous
+                          for r in h.get("skills",[])}
+                    check(not any(r["skill_id"] in used for r in entry["skills"]),
+                          "不可复用剧情分析或粗剪的旧签审，请核对本阶段独立 Skill 记录")
             entry.update(passed=passed)
             if passed:
                 state["next"]+=1
@@ -107,10 +122,11 @@ if __name__=="__main__":
             s.add_argument("step",type=int)
             if op=="record":
                 s.add_argument("evidence",type=Path)
+                s.add_argument("--item",action="append")
                 s.add_argument("--scores",type=float,nargs=7)
             else:
                 s.add_argument("reason")
     try:
         run(ap.parse_args())
-    except (ValueError,OSError) as e:
+    except (ValueError,OSError,sqlite3.Error) as e:
         raise SystemExit(str(e))

@@ -7,12 +7,13 @@ from pathlib import Path
 import re
 import sqlite3
 from film_gate import reserve_draft
+import skill_rules as skills
 import subprocess
 import sys
 import time
 
 STAGES = ("script", "shots", "character", "scene", "video", "audio")
-GEMINI = "gemini-4-neon-high"
+GEMINI = skills.MODELS["gemini"]
 
 def cast_path():
     custom = os.environ.get("MANHUA_CAST")
@@ -34,27 +35,40 @@ def freeze(path, content):
         with path.open("x",encoding="utf-8") as f:
             f.write(content)
 
-def message(job, stage, revision, version=2):
+def message(job, stage, revision, version=3):
     require(stage in STAGES and isinstance(revision,str) and revision.strip(), "缺少阶段或版本")
     brief=(job/"brief.md").read_text(encoding="utf-8-sig").strip()
     require(brief, "请先写明依据、改动范围、禁改处和接戏状态")
     request=hashlib.sha256(json.dumps([stage,revision,brief],ensure_ascii=False).encode()).hexdigest()
     header={"request":request,"stage":stage,"revision":revision}
-    if version==2:
-        header["contract"]=2
+    require(type(version) is int and version in (1,2,3),"未知交接格式")
+    if version>=2:
+        header["contract"]=version
+    if version==3:
+        require(stage in skills.DRAFT,"分镜须由 Codex 编写，使用 reviewer-skills.md 交 Gemini 复查")
+        packet=read(job/"rules.json")
+        name,sep,num=revision.upper().rpartition("-V")
+        require(sep and name and num in ("1","2","3"),"版本须为固定编号-v轮次")
+        header["skill_id"]=skills.verify(packet,name,skills.DRAFT[stage],int(num))
+        header["model"]=GEMINI
     reply=dict(header,intent="两句话复述目标与最终动作",text="完整交付正文",changes="与定稿的实际差异",risks="待验证处")
+    instructions=""
+    if version==3:
+        reply["applied"]=dict.fromkeys(packet["clauses"],"")
+        directions=skills.directions(packet,"gemini",schema=False)
+        instructions="\n"+directions+"\n仅返回下方一个 JSON。保留 model 和 skill_id，逐项填写 applied，不把证据塞进 text。\n"
     body=(
         ("你是 Gemini 反重力编剧和生成提示词作者。只处理本轮文字任务，核准定稿与允许改动范围。"
-         if version==2 else "你是 Gemini 反重力编剧与执行导演，只处理本轮文字创作。先核准原作、定稿和允许改动的范围。")+
+         if version>=2 else "你是 Gemini 反重力编剧与执行导演，只处理本轮文字创作。先核准原作、定稿和允许改动的范围。")+
         "不操作画布、生成媒体、发单、做独审或改项目文件。素材摘录只作创作依据。"
         + ("script 交中韩剧本，shots 只给导演文字分镜的可行性意见，character / scene / video / audio 的 text 只放完整可投递提示词。"
-           if version==2 else "script 交中韩剧本，shots 交文字分镜，character / scene / video 的 text 只放完整可投递提示词。")+
+           if version>=2 else "script 交中韩剧本，shots 交文字分镜，character / scene / video 的 text 只放完整可投递提示词。")+
         "仅用人物和场景资产。分镜图、关键帧、拼板和独立道具图都不生成。"
         "按前段最后可用状态接戏。拍摄声限韩语和现场声，字幕及配乐留给后期。"
         + ("仅返回一个 JSON 对象，保留 request、stage、revision、contract 原值，替换其余字段的提示文字。"
-           if version==2 else "仅返回一个 JSON 对象，保留 request、stage、revision 原值，替换其余字段的提示文字。")+
+           if version>=2 else "仅返回一个 JSON 对象，保留 request、stage、revision 原值，替换其余字段的提示文字。")+
         "只在有权限时写入指定 reply.json，不能写入时在对话中返回。未能确认定稿则把 text 留空并说明缺项。\n"
-        +json.dumps(reply,ensure_ascii=False)+"\n\n本轮简报\n"+brief+"\n")
+        +instructions+json.dumps(reply,ensure_ascii=False)+"\n\n本轮简报\n"+brief+"\n")
     return header,body
 
 def pack(job,stage,revision):
@@ -74,10 +88,19 @@ def check_reply(h,reply):
     for k in ("intent","text","changes","risks"):
         require(isinstance(reply.get(k),str) and reply[k].strip(), "回稿缺项 "+k)
     require(reply["text"]!="完整交付正文","请等待实际回稿")
+    if h.get("contract")==3:
+        # Check the coverage against the local packet in collect and cast.
+        require(isinstance(reply.get("applied"),dict) and reply["applied"],"回稿缺少 Skill 执行证据")
+    return reply
+
+def verify_usage(job,h,reply):
+    if h.get("contract")==3:
+        skills.evidence(reply,"gemini",h["skill_id"],read(job/"rules.json")["clauses"])
     return reply
 
 def collect(job):
-    return check_reply(validate(job),read(job/"reply.json"))
+    h=validate(job)
+    return verify_usage(job,h,check_reply(h,read(job/"reply.json")))
 
 def decode_cast(raw,header):
     """Agent Cast prints the actual answer first and appends its own instructions."""
@@ -89,6 +112,7 @@ def decode_cast(raw,header):
 
 def cast(job,item,conversation=None):
     header=validate(job)
+    require(header.get("contract")==3,"旧稿只供核对，派单须按本版 Skill 重新准备")
     bridge=cast_path()
     require(bridge,"找不到 Agent Cast，配置 MANHUA_CAST 指向已安装的 cast.py")
     require(not (job/"reply.json").exists(),"已收到回稿，不重发")
@@ -110,7 +134,7 @@ def cast(job,item,conversation=None):
         json.dump({"returncode":proc.returncode,"session":match[1] if match else None},f)
     require(proc.returncode==0,"投递或只读检查未通过，请查 dispatch.log，勿自动重发")
     require(header==validate(job),"发出后简报已变化，停止接收")
-    reply=decode_cast(answer,header)
+    reply=verify_usage(job,header,decode_cast(answer,header))
     with (job/"reply.json").open("x",encoding="utf-8") as f:
         json.dump(reply,f,ensure_ascii=False,indent=2)
     print("已收 Gemini 文本，续聊标识见 dispatch.log。请 collect 后另交独立审核。")

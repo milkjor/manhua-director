@@ -7,6 +7,7 @@ from pathlib import Path
 from uuid import uuid4
 from routes import model
 from handoff import collect
+from film_gate import ledger_root, verify_record
 
 def need(ok,msg):
     if not ok:
@@ -91,6 +92,7 @@ def grade(record,creator,panel):
 
 def editorial(folder,plan):
     reply=collect(folder)
+    need(reply.get("contract")==3,"旧稿仅供查阅，付费生成前需完成 Skill 制作和独审")
     k=plan["kind"]
     expected="video" if k=="video" else plan.get("purpose")
     need(expected in ("character","scene","video") and (k!="image" or expected!="video"),
@@ -113,6 +115,8 @@ def editorial(folder,plan):
             attempt=take.get("attempt")
             need(type(attempt) is int and 1<=attempt<=3,"上段轮次待核实")
             grade(take,take.get("author"),"human" if attempt==3 else "codex")
+            need(nonempty(take.get("item")) and take["item"].strip().upper()!=plan["item"].upper(),"上段实片缺独立交付编号")
+            verify_record(ledger_root(folder),"video",take["item"],take)
             need(take.get("scope")=="take" and nonempty(take.get("revision")) and nonempty(take.get("timecode")) and
                  nonempty(take.get("out_state")) and take.get("viewed") is True,
                  "上段实片尚无已核验时间码或落点")

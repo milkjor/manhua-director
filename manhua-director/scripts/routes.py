@@ -10,7 +10,7 @@ import sys
 import zipfile
 import xml.etree.ElementTree as ET
 from pathlib import Path, PurePosixPath
-from handoff import cast_path, GEMINI
+
 
 HOME = Path(os.environ.get("CODEX_HOME") or (Path.home()/".codex")).expanduser()
 CONFIG = HOME/"manhua-director.local.json"
@@ -124,6 +124,7 @@ def check_table(path):
         raise ValueError("分镜表没有镜头")
 
 def main():
+    from handoff import cast_path, GEMINI
     ap=argparse.ArgumentParser()
     sub=ap.add_subparsers(dest="cmd",required=True)
     doctor=sub.add_parser("doctor")

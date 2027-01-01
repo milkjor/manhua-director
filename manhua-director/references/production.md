@@ -1,5 +1,18 @@
 # 06–09 人物与场景多图直出
 
+每次制作和审核先读[共同规则](skill-use.md)。提示词与实际出图、回片分开建项，各自准备 rules.json。提交前的 JOB 对应已审提示词与本次生成参数。同编号下的 image 或 video 在单独目录生成自己的条款单，执行 make 时指定它。生成后按该项检查真实结果并另交主审，不能把提示词证据当成实物证据。
+
+### 两个目录如何交接
+
+以 SEG03 的第一版视频提示词、第二次实拍为例。
+
+| 目录 | 账本阶段和版本 | 操作 |
+|---|---|---|
+| JOB（例如 SEG03/prompt-v1-take2） | video-prompt 第 1 版 | 沿用该版已核实的 rules.json、交接原件和回稿。生成计划和节点预检使用这个目录。不能复制历史发单标记来重新执行 |
+| MEDIA（例如 SEG03/video-v2） | video 第 2 版 | 单独用 skill_rules.py init "MEDIA" SEG03 video 2 并 prepare。把这份制作条款和批准的生成方案交 Gemini，只让它按规则确认可执行参数、参考图职责和验收点。Codex 按原文操作，不交给 Gemini 付款 |
+
+媒体制作记录用 Gemini 按 MEDIA 条款实际交回的 make-use.json，不能套用提示词的 applied。Codex 取回实物后用 deliver 登记真实文件和制作证据。图片交 Claude 普通聊天，视频由 Codex 主审。审核时使用 MEDIA 的 reviewer-skills.md，不提供制作者自评。同理，图片的 image-prompt 和 image 也分开。handoff.py pack 只处理剧本和提示词。媒体参数交接通过 film-draft 的单独文字简报完成，返修沿用原轮次，不因分目录重置。
+
 ## 1. 资产与文字调度
 
 先读 [三方协作](collaboration.md) 和 [审核顺序](checkpoints.md)。`route assets` 后读取 RH TV、欧阳 M2 与画面质检。复用授权原格和旧资产。新图只有人物或场景两种。需要反打时补场景空间，物件和手的关系写入角色或场景提示词。Codex 负责原格整理、横屏扩景、布局与生成，反重力写提示词。明确骨相、衣饰侧别、光向、相对高度和横向补景。先独审文字与成本，再逐张看实际图，未过的图不能做视频输入。
@@ -17,7 +30,7 @@
 
 使用前看 `updream project --help` 及当前 model get。确认账号空间与项目 ID。使用既有凭据，不把密钥写进脚本、参数或记录。若通道要求团队等额外参数而脚本未支持，先解决适配，不切换到其他账号。查 `canvas inspect --full --project PROJECT`。按场次分行，原格依据在左、人物与场景居中、视频输出在右。按输入图总高度估行距，避免重叠和跨行。复用已有图可建引用节点，不重复收费。只上传当前获准使用的必要素材。对同一批可逐项审、合批整理，每项单独记录。
 
-每项单独用一个 JOB 修订目录，先收齐 brief.md、request.md、handoff.json、reply.json，再由 Codex 写 plan.json。下例仅示结构，prompt 必须逐字取自实际 reply.json 的 text。author 为实际主创会话标识。图序与 roles 逐项对应，节点 ID 均为字符串。
+每项单独用一个 JOB 修订目录，先收齐 rules.json、brief.md、request.md、handoff.json、reply.json，再由 Codex 写 plan.json。下例仅示结构，prompt 必须逐字取自实际 reply.json 的 text。author 为实际主创会话标识。图序与 roles 逐项对应，节点 ID 均为字符串。
 
 ```json
 {"project":"12345","item":"SEG03","attempt":2,"prompt_version":2,"revision":"SEG03-v2","author":"创作会话标识","kind":"video","seconds":5,"refs":["301","302"],"roles":["character","scene"],"previous":null,"entry":"独立开场，手在门把上","exit":"人走出门，门还在回弹","prompt":"实际反重力回稿全文"}
@@ -34,8 +47,10 @@
 **指定主审**核实画布、实物、相邻镜头、预算、可拍性和授权修改后，在 JOB 写 review.json。七项按检查表顺序填写真实分数、证据和时间码。若审核者无写权限，由 Codex 原样保存其回复并附原始来源，不得代打分。下面示例故意不可放行。
 
 ```json
-{"scope":"preflight","panel":"codex","reviewer":"独立审核会话标识","decision":"pending","revision":"SEG03-v2","node":"实际输出节点","digest":"checked.json 的 digest","scores":[],"evidence":[],"m7":"本次差异、接点及修订记录","continuity_checked":false}
+{"scope":"preflight","panel":"codex","reviewer":"独立审核会话标识","decision":"pending","skill_id":"提示词规则编号","model":"gpt-6.3-astra","applied":{},"revision":"SEG03-v2","node":"实际输出节点","digest":"checked.json 的 digest","scores":[],"evidence":[],"m7":"本次差异、接点及修订记录","continuity_checked":false}
 ```
+
+review.json 的 skill_id、model、applied 从该提示词版的真实独审记录逐项带入，不能留空。可以直接将本文件作为 pass 的 --proof。上段回片 take.json 另写固定编号 item，使用上段 video 版次本身的 skill_id、model、applied，和其实际验收记录一致。第三版由用户终审时保留本项 skill_id 和人工结论，免填模型与 applied。发布前按本集账本比对，不以七项评分代替 Skill 证据。
 
 生图提示词由 Claude 桌面版审核，panel 填 claude。视频提示词由 Codex 审核，panel 填 codex。第三版文字已交用户终审时填 human，需保留用户结论和对应七项真实核验记录，禁止代签。旧版 ouyang 记录只作为历史资料。
 

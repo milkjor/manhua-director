@@ -1,4 +1,4 @@
 interface:
   display_name: "漫改总导演"
-  short_description: "Codex 导演和剪辑，Gemini 编剧和提示词，Claude 桌面版把控美术，用户定审美。"
-  default_prompt: "请用 $manhua-director 把这集漫画拍成韩语中字动画，按预算制作，交付 1080P 无水印成片和净版。"
+  short_description: "Codex 导演、Gemini 创作、Claude 桌面版审图。制作与独审共用总导演和环节 Skill。"
+  default_prompt: "请用 $manhua-director 按总导演和对应子 Skill 分工制作与独审，把这集漫画拍成韩语中字动画，按预算制作，交付 1080P 无水印成片和净版。"
