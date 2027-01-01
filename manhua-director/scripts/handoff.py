@@ -47,6 +47,7 @@ def message(job, stage, revision, version=3):
     if version==3:
         require(stage in skills.DRAFT,"分镜须由 Codex 编写，使用 reviewer-skills.md 交 Gemini 复查")
         packet=read(job/"rules.json")
+        skills.vis.verify_job(job,packet)
         name,sep,num=revision.upper().rpartition("-V")
         require(sep and name and num in ("1","2","3"),"版本须为固定编号-v轮次")
         header["skill_id"]=skills.verify(packet,name,skills.DRAFT[stage],int(num))
@@ -54,7 +55,7 @@ def message(job, stage, revision, version=3):
     reply=dict(header,intent="两句话复述目标与最终动作",text="完整交付正文",changes="与定稿的实际差异",risks="待验证处")
     instructions=""
     if version==3:
-        reply["applied"]=dict.fromkeys(packet["clauses"],"")
+        reply.update(skills.proof_template(packet,"gemini"))
         directions=skills.directions(packet,"gemini",schema=False)
         instructions="\n"+directions+"\n仅返回下方一个 JSON。保留 model 和 skill_id，逐项填写 applied，不把证据塞进 text。\n"
     body=(
@@ -95,7 +96,8 @@ def check_reply(h,reply):
 
 def verify_usage(job,h,reply):
     if h.get("contract")==3:
-        skills.evidence(reply,"gemini",h["skill_id"],read(job/"rules.json")["clauses"])
+        packet=read(job/"rules.json")
+        skills.evidence(reply,"gemini",h["skill_id"],packet["clauses"],packet.get("visual"))
     return reply
 
 def collect(job):

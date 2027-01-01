@@ -1,7 +1,6 @@
 """Deterministic input order, episode checkpoints, and release evidence."""
 import argparse
 import sqlite3
-from film_gate import verify_record
 import json
 import re
 import sys
@@ -91,6 +90,7 @@ def run(a):
             if passed and i in CHECKPOINTS:
                 items=getattr(a,"item",None)
                 check(items,"请用 --item 指定本阶段已验收的交付编号")
+                from film_gate import verify_record
                 entry["skills"]=[verify_record(root,CHECKPOINTS[i],item) for item in items]
                 # A story analysis cannot sign off a script, nor a rough cut a blind screening.
                 previous={4:2,12:10}.get(i)

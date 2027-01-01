@@ -6,52 +6,15 @@ import datetime
 import json
 import sqlite3
 import skill_rules as skills
+import visual_review as vis
 
-PAID_MEDIA = {"image", "video"}
+READS=Path.home()/".config/agent-cast/manhua-reader/reads.jsonl"
 
-ROLES = {
-    "brief": ("codex", "gemini"), "story": ("gemini", "codex"),
-    "look": ("claude", "codex"), "shot": ("codex", "gemini"),
-    "image-prompt": ("gemini", "claude"), "image": ("gemini", "claude"),
-    "video-prompt": ("gemini", "codex"), "video": ("gemini", "codex"),
-    "audio-prompt": ("gemini", "codex"), "audio": ("codex", "gemini"),
-    "edit": ("codex", "gemini"), "export": ("codex", "gemini"),
-}
+from shared import PAID_MEDIA, ROLES, step
+
 DDL = """CREATE TABLE IF NOT EXISTS log (
     id INTEGER PRIMARY KEY, at TEXT, item TEXT, stage TEXT, action TEXT,
     actor TEXT, version INTEGER, audits INTEGER, state TEXT, note TEXT)"""
-
-def step(state, v, n, stage, action, actor, note):
-    maker, reviewer = ROLES[stage]
-    if not note.strip():
-        raise ValueError("请记录版本、证据、费用授权或停下的原因")
-    if state == "approved" and action == "reopen" and actor == "codex" and v < 3:
-        return ("repair" if v==1 else "third" if stage in PAID_MEDIA else "ready3"), v, n
-    if action == "hold" and state not in {"approved", "stopped", "human"} and actor == "codex":
-        return "human", v, n
-    if state == "human" and actor == "human" and action == "stop":
-        return "stopped", v, n
-    if state == "third" and action == "allow-third" and actor == "human":
-        return "ready3", v, n
-    if state == "third" and action == "stop" and actor == "human":
-        return "stopped", v, n
-    if state == "final-human" and actor == "human" and action in ("pass", "stop"):
-        return ("approved" if action == "pass" else "stopped"), v, n
-    if state in {"ready", "repair", "ready3"} and action == "make" and actor == maker and v < 3:
-        return "making", v + 1, n
-    if state == "making" and action == "deliver" and actor == maker:
-        return ("final-human" if v == 3 else "await-review"), v, n
-    if state == "await-review" and action == "review" and actor == reviewer and n < 2 and n < v:
-        return "reviewing", v, n + 1
-    if state == "reviewing" and actor == reviewer:
-        if action == "pass":
-            return "approved", v, n
-        if action == "revise":
-            # A third text-only draft may go straight to the user. No third AI review.
-            return ("repair" if n == 1 else "third" if stage in PAID_MEDIA else "ready3"), v, n
-        if action == "unknown":
-            return "human", v, n
-    raise ValueError(f"拒绝 {actor}/{action}，当前 {state}，制作 {maker}，审核 {reviewer}，已制作 {v} 版、审核 {n} 次")
 
 def packet_for(conn,key,v,action):
     row=conn.execute("""SELECT s.packet,s.proof FROM log l JOIN skill_use s ON s.event=l.id
@@ -61,29 +24,84 @@ def packet_for(conn,key,v,action):
         raise ValueError("缺少原始 Skill 记录，旧工程须先核实制作与独审依据")
     return json.loads(row[0]),json.loads(row[1])
 
-def skill_event(conn,key,v,action,actor,rules,proof):
+def receipts(conn,key,v,action,ids,clauses):
+    event="make" if action=="deliver" else "review"
+    row=conn.execute("SELECT at FROM log WHERE item=? AND stage=? AND version=? AND action=? ORDER BY id DESC LIMIT 1",
+                     (*key,v,event)).fetchone()
+    if not row or not READS.is_file() or len(set(ids))!=len(ids):
+        raise ValueError("缺本机本轮实读记录")
+    start=datetime.datetime.fromisoformat(row[0])
+    end=datetime.datetime.now(datetime.timezone.utc)
+    matches={}
+    with READS.open(encoding="utf-8") as f:
+        for line in f:
+            item=json.loads(line)
+            if item["receipt"] in ids and start<=datetime.datetime.fromisoformat(item["utc"])<=end:
+                matches[item["receipt"]]=item["documents"]
+    if len(matches)!=len(ids):
+        raise ValueError("回执缺失、早于本次派单或时间不符")
+    found=skills.routes.paths()
+    for name,entry in clauses.items():
+        body=skills.source(name,found)
+        quote=entry["quote"].strip()
+        first=body[:body.index(quote)].count("\n")+1
+        last=first+len(quote.splitlines())-1
+        if not any(d["id"]==name and d["version"]==entry["hash"] and
+                   d["first"]<=first and d["last"]>=last for group in matches.values() for d in group):
+            raise ValueError("本机回执未覆盖此版本和条款 "+name)
+    conn.execute("CREATE TABLE IF NOT EXISTS consumed (receipt TEXT PRIMARY KEY)")
+    try:
+        conn.executemany("INSERT INTO consumed VALUES(?)",[(i,) for i in ids])
+    except sqlite3.IntegrityError:
+        raise ValueError("本集已用过该回执")
+
+def skill_event(conn,key,v,action,actor,rules,proof,job=None):
     if actor=="human" or action not in ("make","deliver","review","pass","revise"):
         return None
     if action=="make":
         skills.verify(rules,*key,v)
+        if job is not None:
+            vis.verify_job(job,rules)
+        elif rules.get("visual"):
+            raise ValueError("图文任务须指定材料目录")
         return rules,None
     original,_=packet_for(conn,key,v,"make")
+    if job is not None:
+        vis.verify_job(job,original)
+    elif original.get("visual"):
+        raise ValueError("图文任务须指定材料目录")
     if action=="review":
         skills.verify(rules,*key,v)
         if skills.fingerprint(original)!=skills.fingerprint(rules):
             raise ValueError("主审必须使用制作时的同版 Skill 条款")
-        packet_for(conn,key,v,"deliver")
+        _,author=packet_for(conn,key,v,"deliver")
+        if "candidate_id" in author and skills.candidate_id(skills.fingerprint(original),
+                original.get("visual"),vis.manifest(job,True))!=author["candidate_id"]:
+            raise ValueError("实物已变化")
         return rules,None
     ident=skills.verify(original,*key,v)
-    record=skills.evidence(proof,actor,ident,original["clauses"])
+    visual=original.get("visual")
+    record=skills.evidence(proof,actor,ident,original["clauses"],visual)
+    if actor=="claude":
+        receipts(conn,key,v,action,record["read_receipts"],original["clauses"])
+    if key[1]=="image" and not vis.has_output(visual):
+        if job is None:
+            raise ValueError("请提供本次实物与逐图记录")
+        current=vis.manifest(job,True)
+        cid=skills.candidate_id(ident,visual,current)
+        if proof.get("candidate_id")!=cid:
+            raise ValueError("实际候选版本不匹配")
+        record.update(candidate_id=cid,candidates=vis.check(proof.get("candidates"),current))
     if action in ("pass","revise"):
         packet_for(conn,key,v,"review")
         _,author=packet_for(conn,key,v,"deliver")
-        if record["applied"]==author["applied"]:
+        if record.get("candidate_id")!=author.get("candidate_id"):
+            raise ValueError("交付后候选图发生变化")
+        if any(k in record and record[k]==author.get(k) for k in ("applied","images","candidates")):
             raise ValueError("主审不能照抄制作人的 Skill 执行记录")
     return original,record
 
-def run(db, item, stage, action="status", actor="", note="", *, rules=None,proof=None):
+def run(db, item, stage, action="status", actor="", note="", *, rules=None,proof=None,job=None,paid=False):
     key = (item.strip().upper(), stage)
     if not key[0]:
         raise ValueError("缺少固定交付编号")
@@ -96,10 +114,16 @@ def run(db, item, stage, action="status", actor="", note="", *, rules=None,proof
         state,v,n=rows[-1][:3] if rows else ("ready",0,0)
         if action=="status":
             return {"item":key[0],"stage":stage,"maker":ROLES[stage][0],"reviewer":ROLES[stage][1],"state":state,"v":v,"reviews":n,"history":rows}
-        s,v,n=step(state,v,n,stage,action,actor,note)
-        checked=skill_event(conn,key,v,action,actor,rules,proof)
+        conn.execute("CREATE TABLE IF NOT EXISTS costs (item TEXT, stage TEXT, PRIMARY KEY(item,stage))")
+        if paid:
+            conn.execute("INSERT OR IGNORE INTO costs VALUES(?,?)",key)
+        charged=bool(conn.execute("SELECT 1 FROM costs WHERE item=? AND stage=?",key).fetchone())
+        if charged and state=="ready3" and rows[-1][3]!="allow-third":
+            state="third"
+        s,v,n=step(state,v,n,stage,action,actor,note,paid=charged)
+        checked=skill_event(conn,key,v,action,actor,rules,proof,job)
         event=conn.execute("INSERT INTO log VALUES(NULL,?,?,?,?,?,?,?,?,?)",
-                     (datetime.datetime.now().astimezone().isoformat(timespec="seconds"),*key,action,actor,v,n,s,note))
+                     (datetime.datetime.now().astimezone().isoformat(),*key,action,actor,v,n,s,note))
         if checked:
             conn.execute("INSERT INTO skill_use VALUES(?,?,?)",
                          (event.lastrowid,*(json.dumps(x,ensure_ascii=False) for x in checked)))
@@ -137,11 +161,11 @@ def approved(conn,key,v,record=None):
     packet,writer=packet_for(conn,key,v,"deliver")
     ident=skills.verify(packet,*key,v)
     maker,reviewer=ROLES[key[1]]
-    skills.evidence(writer,maker,ident,packet["clauses"])
+    skills.evidence(writer,maker,ident,packet["clauses"],packet.get("visual"))
     if v<3:
         _,judge=packet_for(conn,key,v,"pass")
-        skills.evidence(judge,reviewer,ident,packet["clauses"])
-        if record is not None and skills.evidence(record,reviewer,ident,packet["clauses"])!=judge:
+        skills.evidence(judge,reviewer,ident,packet["clauses"],packet.get("visual"))
+        if record is not None and any(record.get(k)!=val for k,val in judge.items()):
             raise ValueError("主审 Skill 记录与该项实际签审不一致")
     if record is not None and record.get("skill_id")!=ident:
         raise ValueError("验收文件与本项 Skill 编号不一致")
@@ -183,7 +207,7 @@ def check_job(job, plan, *, reserve=False, confirmed_at=None):
             if expected=="approved":
                 ident,maker=approved(conn,(item,stage),v,skills.load(job/"review.json"))
                 reply=skills.load(job/"reply.json")
-                if reply.get("skill_id")!=ident or reply.get("applied")!=maker["applied"]:
+                if any(reply.get(k)!=val for k,val in maker.items()):
                     raise ValueError("生成回稿与 Skill 制作记录不一致")
             else:
                 packet,_=packet_for(conn,(item,stage),v,"make")
@@ -212,9 +236,11 @@ if __name__=="__main__":
     p.add_argument("note",nargs="?",default="")
     p.add_argument("--rules",type=Path,help="make、review 使用同一份 rules.json")
     p.add_argument("--proof",type=Path,help="deliver、模型 pass 或 revise 提供独立执行证据")
+    p.add_argument("--paid",action="store_true",help="此项涉及积分，第三轮先经用户明确同意")
     a=p.parse_args()
     try:
         print(json.dumps(run(a.db,a.item,a.stage,a.action,a.actor,a.note,
+              paid=a.paid,job=(a.rules or a.proof).parent if a.rules or a.proof else None,
               rules=skills.load(a.rules) if a.rules else None, proof=skills.load(a.proof) if a.proof else None),ensure_ascii=False))
     except (OSError,KeyError,sqlite3.Error,ValueError) as exc:
         p.error(str(exc))

@@ -34,6 +34,10 @@ class Director(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         self.job=Path(tmp.name)
         self.enter_mocks()
+        logs=patch.object(gate,"READS",self.job/"reads.jsonl")
+        logs.start()
+        self.addCleanup(logs.stop)
+        self.read_batches={}
         for mock in [patch.object(routes,"paths",return_value={}),
                      patch.object(skills,"source",side_effect=lambda k,f: "Test clause for "+k+" with details.")]:
             mock.start()
@@ -48,12 +52,28 @@ class Director(unittest.TestCase):
     def proof(self,packet,actor):
         record=skills.proof_template(packet,actor)
         record["applied"]={key:f"{actor} shot S01: evidence {i}" for i,key in enumerate(packet["clauses"])}
+        if actor=="claude":
+            ident=record["skill_id"]
+            if ident not in self.read_batches:
+                batch=uuid4().hex[:16]
+                docs=[dict(id=k,version=e["hash"],first=1,last=1) for k,e in packet["clauses"].items()]
+                with gate.READS.open("a",encoding="utf8") as f:
+                    f.write(json.dumps(dict(receipt=batch,utc=datetime.now(timezone.utc).isoformat(),documents=docs))+"\n")
+                self.read_batches[ident]=batch
+            record["read_receipts"]=[self.read_batches[ident]]
         return record
 
     def event(self,db,stage,action,actor,item="S01"):
         v=gate.run(db,item,stage)["v"]+int(action=="make")
         rules=self.packet(stage,min(3,max(1,v)),item)
-        proof=self.proof(rules,actor) if actor in skills.MODELS else None
+        proof=self.proof(rules,actor) if actor in skills.MODELS and action in ("pass","revise","deliver") else None
+        if stage=="image" and action in ("deliver","review","pass","revise"):
+            sample={"files":[{"file":"A01.png","sha":"fixture"}]}
+            if proof is not None:
+                proof.update(candidate_id=skills.candidate_id(proof["skill_id"],None,sample),
+                             candidates={"A01":dict(area="door",observed="closed",use=actor+" compare")})
+            with patch.object(skills.vis,"manifest",return_value=sample):
+                return gate.run(db,item,stage,action,actor,"fixture",rules=rules,proof=proof,job=self.job)
         return gate.run(db,item,stage,action,actor,"fixture",rules=rules,proof=proof)
 
 
@@ -338,6 +358,79 @@ class Director(unittest.TestCase):
             with self.assertRaises(ValueError):
                 gate.run(self.db,"S01",stage,"pass","claude","done",proof=bad)
         self.event(self.db,stage,"pass","claude")
+
+    def test_missing_wrong_or_early_receipt(self):
+        self.draft_setup()
+        stage="image-prompt"
+        self.event(self.db,stage,"deliver","gemini")
+        packet=self.packet(stage)
+        early=self.proof(packet,"claude")
+        self.event(self.db,stage,"review","claude")
+        for bad in (early,dict(early,read_receipts=[]),dict(early,read_receipts=["0"*16])):
+            with self.assertRaisesRegex(ValueError,"回执"):
+                gate.run(self.db,"S01",stage,"pass","claude","fixture",proof=bad)
+        self.read_batches.clear()
+        valid=self.proof(packet,"claude")
+        events=gate.READS.read_text(encoding="utf8").splitlines()
+        for field,value in [("version","stale"),("first",2),("id","missing")]:
+            last=json.loads(events[-1])
+            last["documents"][0][field]=value
+            put(gate.READS,last)
+            with self.assertRaisesRegex(ValueError,"回执"):
+                gate.run(self.db,"S01",stage,"pass","claude","fixture",proof=valid)
+        gate.READS.write_text(events[-1],encoding="utf8")
+        self.assertEqual(gate.run(self.db,"S01",stage,"pass","claude","fixture",proof=valid)["state"],"approved")
+
+    def test_paid_non_media_needs_explicit_third_approval(self):
+        db=self.job/"test-gate.db"
+        gate.run(db,"S01","story","make","gemini","fixture",rules=self.packet("story"),paid=True)
+        for i in range(2):
+            if i:
+                self.event(db,"story","make","gemini")
+            self.event(db,"story","deliver","gemini")
+            self.event(db,"story","review","codex")
+            self.event(db,"story","revise","codex")
+        with self.assertRaises(ValueError):
+            self.event(db,"story","make","gemini")
+        self.event(db,"story","allow-third","human")
+        self.assertEqual(self.event(db,"story","make","gemini")["v"],3)
+
+    def test_candidate_replacement(self):
+        db=self.job/"ledger.db"
+        self.event(db,"image","make","gemini")
+        self.event(db,"image","deliver","gemini")
+        changed={"files":[{"file":"A01.png","sha":"different"}]}
+        with patch.object(skills.vis,"manifest",return_value=changed), self.assertRaisesRegex(ValueError,"实物"):
+            gate.run(db,"S01","image","review","claude","fixture",rules=self.packet("image"),job=self.job)
+
+    def test_visual_prompt_needs_each_observation_and_hidden_provenance(self):
+        v=dict(mode="manhwa",target="face",files=[
+            dict(file="R01.png",source="local",focus="eye",sha="r"),
+            dict(file="R02.jpg",source="mj",focus="side light",sha="s")])
+        packet=skills.template("S01","image-prompt",1,visual=v)
+        for k,c in packet["clauses"].items():
+            c["quote"]="Test clause for "+k
+        self.assertTrue(set(skills.vis.KOREAN)<=set(packet["clauses"]))
+        put(self.job/"rules.json",packet)
+        (self.job/"brief.md").write_text("fixture",encoding="utf8")
+        with patch.object(skills.vis,"manifest",return_value=v):
+            head=h.pack(self.job,"scene","S01-v1")
+            self.assertIn("visual/R01.png",(self.job/"request.md").read_text(encoding="utf8"))
+            reply=dict(head,text="scene",intent="a",risks="a",changes="a")
+            reply.update(self.proof(packet,"gemini"))
+            for keys in ([],["R01"],["R01","R02"]):
+                reply["images"]={k:dict(area="chin",observed="dark",use="line 3") for k in keys}
+                put(self.job/"reply.json",reply)
+                with self.assertRaises(ValueError):
+                    h.collect(self.job)
+            reply["images"]["R02"]["use"]="line 5"
+            put(self.job/"reply.json",reply)
+            self.assertEqual(h.collect(self.job),reply)
+        with patch.object(skills.vis,"manifest",return_value=dict(v,target="other")), self.assertRaises(ValueError):
+            h.collect(self.job)
+        del packet["clauses"][skills.vis.KOREAN[0]]
+        with self.assertRaises(ValueError):
+            skills.verify(packet,"S01","image-prompt",1)
 
     def test_cast_includes_real_rules_and_no_bare_reply(self):
         self.draft_setup()

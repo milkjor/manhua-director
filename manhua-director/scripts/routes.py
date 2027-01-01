@@ -26,6 +26,7 @@ STAGES = {
 }
 
 # M7 runs before each transfer. The judging session reads a separate route.
+STAGES["manhwa"]=["codex-mj-manhwa-style","manhwa-styleboard-antigravity"]
 STAGES["jury"]=["ouyang-ai-film-router","ouyang-anti-inertia-breaker","ouyang-styleboard-previs",
                 "ouyang-story-director","ouyang-frame-qa-surgeon"]
 for stage in ("story","shots","assets","shoot","cut","review"):
@@ -124,7 +125,6 @@ def check_table(path):
         raise ValueError("分镜表没有镜头")
 
 def main():
-    from handoff import cast_path, GEMINI
     ap=argparse.ArgumentParser()
     sub=ap.add_subparsers(dest="cmd",required=True)
     doctor=sub.add_parser("doctor")
@@ -160,7 +160,11 @@ def main():
     keys=STAGES[args.stage] if args.cmd=="route" else list(found)
     if args.cmd=="doctor":
         print("config:",CONFIG,"\nupdream:",shutil.which("updream"))
-        print("Agent Cast:",cast_path() or "未安装，采用人工交接","Gemini:",GEMINI)
+        if (Path(__file__).resolve().parents[2]/"studio-collab"/"SKILL.md").is_file():
+            from handoff import cast_path, GEMINI
+            print("Agent Cast:",cast_path() or "未安装，采用人工交接","Gemini:",GEMINI)
+        else:
+            print("studio-collab 未加载，单人查阅可用。派单和独审前请补齐协作模块。")
         print("Codex: GPT-6.3 Astra | Claude: 桌面普通聊天 Opus 5.6，需到窗口确认")
         print("Antigravity: 需核实本机登录、场景和实际会话")
     missing=[]
@@ -183,7 +187,7 @@ def main():
             print(name,"=>",p)
         except Exception as exc:
             print(name,"=> UNAVAILABLE",type(exc).__name__)
-            if name not in STAGES["repair"] or name in STAGES["jury"]:
+            if args.cmd=="route" or (name not in STAGES["manhwa"] and (name not in STAGES["repair"] or name in STAGES["jury"])):
                 missing.append(name)
     if getattr(args,"live",False):
         for k in ["image","video"]:

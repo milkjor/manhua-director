@@ -1,0 +1,4 @@
+interface:
+  display_name: "三方协作"
+  short_description: "按需派单给 Codex、Gemini 和 Claude，独立审核并控制返修轮次与授权"
+  default_prompt: "用 $studio-collab 为这项交付分配制作和独审，使用同一版专业 Skill，列出证据和未核实的部分。"

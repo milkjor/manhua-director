@@ -2,11 +2,37 @@
 
 给 Codex 一集漫画，按原作写戏、调度多图动画、独立审片并无水印交付。也支持只审剧本、只做资产、局部返修和断点续做。
 
+## 两个独立入口
+
+| 需要什么 | 打开哪个 Skill | 何时加载另一块 |
+|---|---|---|
+| 读漫画、查镜头方法、对标画面 | [漫改总导演](manhua-director/SKILL.md) | 单人查阅只加载相关章节。正式制作或独审时调用三方协作 |
+| 写作、工具开发等任务的分工与复核 | [三方协作](studio-collab/SKILL.md) | 可单独安装。传入自己项目的专业规范，无需加载漫改流程 |
+
+只排班可以说「用 $studio-collab 给这份策划分工，先不外发」。完整制作仍从 $manhua-director 发起。两者共用同一份角色、轮次和权限规则。现有项目沿用原来的账本和素材目录。
+
+### 如何接到其他项目
+
+把专业 Skill 当作任务入口，协作模块负责调度。项目交给它固定编号、版本、目标、专业条款、可共享材料和预算。调度只在派单时打开对应助手，权限只覆盖该项。核验后把实际参与者、证据位置、剩余轮次和待确认项写回原项目。项目已有账本时沿用，避免出现两个进度版本。
+
+| 按需调用 | 独立模块提供的入口 |
+|---|---|
+| 查谁来做、谁来审 | [分工与流程检查](studio-collab/scripts/coordination.py) |
+| 发出任务 | [派单和模态核对](studio-collab/references/dispatch.md) |
+| 限制读取、检查发布 | [权限与公开范围](studio-collab/references/privacy.md) |
+| 接收结论和控制返工 | [独审与轮次](studio-collab/references/review.md) |
+
 ## 每一版都带着 Skill 做和审
 
-同一项由两位不同的助手按同一套规范执行。制作和审核分别读取总导演、适用子 Skill 和引用文件，记录执行位置与独立证据。默认模型与方法持续沿用，直到用户明确更改。缺失规则时暂停该项。Claude 普通聊天通过桌面接收经授权的原文，Gemini 的文字派单自动携带本项条款。
+同一项由两位不同的助手按同一套规范执行。制作和审核分别读取总导演、适用子 Skill 和引用文件，记录执行位置与独立证据。默认模型与方法持续沿用，直到用户明确更改。缺失规则时暂停该项。Claude 桌面普通聊天按限定清单实读本机原文并核对回执，Gemini 的文字派单自动携带本项条款。
 
 [查看每个环节用哪些 Skill，以及如何验证](manhua-director/references/skill-use.md) · [从简报到独审的完整示例](manhua-director/references/collaboration.md#文字派单示例)
+
+## 图文审核和本地授权
+
+[图文对标流程](manhua-director/references/visual-review.md)说明如何查原图、区分文字与实物审核、记录逐图差距。无指定对标时以项目及 Skill 为准。图文任务本机使用 Pillow 验证图片。韩漫任务另需两套韩漫 Skill。纯文字无需图片依赖。
+
+[Claude 桌面只读与 GitHub 公开检查](studio-collab/references/privacy.md)说明如何只开放指定版本的必要 Markdown、核实回执和审查发布内容。工具和测试可公开，本机目录、配置、素材和实际回执不随仓库分发。
 
 ## 三方工作流
 
@@ -38,7 +64,7 @@
 
 ## 安装与本机依赖
 
-将仓库内的 `manhua-director` 子目录完整复制到 `$CODEX_HOME/skills/`。未设置 CODEX_HOME 时使用 `~/.codex/skills/`。保留原有安装的备份。打开新会话后以 `$manhua-director` 调用。适用 Python 3.10+，最终解码复核需 PyAV。另需已登录的 Updream CLI、ChatCut Desktop 工具连接、独立审核能力及本地授权曲库。
+把所需目录完整复制到 `$CODEX_HOME/skills/`。独立协作只需 `studio-collab`。完整漫改制作需将同一版本的 `manhua-director` 和 `studio-collab` 放在该目录下并列安装。未设置 CODEX_HOME 时使用 `~/.codex/skills/`。保留原有安装的备份。打开新会话后以 `$manhua-director` 调用。适用 Python 3.10+，最终解码复核需 PyAV。另需已登录的 Updream CLI、ChatCut Desktop 工具连接、独立审核能力及本地授权曲库。
 
 ### 连接三个助手
 
