@@ -57,6 +57,7 @@ def run(a):
                 "定稿版本和证据","原格、人物动机及不可改项","对白、音色和表演",
                 "本轮授权变化","参考图职责、镜号与段号","各段实际可用结尾及接点",
                 "评审记录与待验证项","任务回执与剩余预算","下一步与交接")),encoding="utf-8")
+        (root/"work").mkdir()
         (root/"references").mkdir()
         (root/"references"/"aesthetic-preferences.md").write_text(
             "# 本集审美和质检标准\n\n## 原作风格与人物识别点\n\n## 空间、动作与声音\n\n## 本轮禁改项与验收依据\n",

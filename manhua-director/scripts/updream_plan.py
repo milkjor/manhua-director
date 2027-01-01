@@ -77,8 +77,8 @@ def read(p):
 def nonempty(x):
     return isinstance(x,str) and bool(x.strip())
 
-def grade(record,creator):
-    need(record.get("decision")=="pass" and record.get("panel")=="ouyang","未获欧阳独立审核通过")
+def grade(record,creator,panel):
+    need(record.get("decision")=="pass" and record.get("panel")==panel,"未获指定独立主审通过："+panel)
     who=record.get("reviewer")
     need(nonempty(who) and nonempty(creator) and who.strip().casefold()!=creator.strip().casefold(),
          "缺少作者或独立审核会话标识，禁止自审")
@@ -96,6 +96,8 @@ def editorial(folder,plan):
     need(expected in ("character","scene","video") and (k!="image" or expected!="video"),
          "仅生成人物图和场景图")
     need(reply["stage"]==expected and reply["revision"]==plan.get("revision"),"回稿阶段或版本不一致")
+    need(nonempty(plan.get("item")) and reply["revision"].upper()==f"{plan['item']}-v{plan.get('prompt_version')}".upper(),
+         "提示词版本须与固定编号及 prompt_version 一致")
     need(reply["text"]==plan["prompt"],"提示词与 Gemini 回稿不一致，修订须重新交接")
     need(nonempty(plan.get("author")),"缺少主创会话标识")
     take=None
@@ -108,7 +110,9 @@ def editorial(folder,plan):
         if plan["previous"] is not None:
             need(nonempty(plan["previous"]),"需填写上段实片验收文件")
             take=read(folder/plan["previous"])
-            grade(take,take.get("author"))
+            attempt=take.get("attempt")
+            need(type(attempt) is int and 1<=attempt<=3,"上段轮次待核实")
+            grade(take,take.get("author"),"human" if attempt==3 else "codex")
             need(take.get("scope")=="take" and nonempty(take.get("revision")) and nonempty(take.get("timecode")) and
                  nonempty(take.get("out_state")) and take.get("viewed") is True,
                  "上段实片尚无已核验时间码或落点")

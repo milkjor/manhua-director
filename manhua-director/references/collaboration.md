@@ -1,26 +1,67 @@
-# 三方交接与反惯性
+# 三方交接和独立验收
 
-## 定稿、创作、独审分开
+## 谁制作，谁审核
 
-1. Codex 先读项目指令、原格、最后确认版和项目审美页。新集初始化会建立 `OUT/STORY.md` 和 `OUT/references/aesthetic-preferences.md`。旧工程原地恢复，新建文档前先找现有主稿。以明确要求填真实依据，空标题不算定稿。
-2. 每集由一个 Gemini 反重力主创对话负责连续创作。先两句话复述戏的目的、情绪和最终动作，再交稿。Codex 按复述核验理解，有冲突时先澄清原格或变更范围，避免用户反复讲解。分镜总表用于审核，不逐秒塞进视频提示词。
-3. `python -B "S/scripts/routes.py" route jury` 定位欧阳方法。每个判断节点委托独立子任务，清空制作上下文。指定读取欧阳总控和 M7，补充对应的 M2 空间、M3 表演、M4/M5 画面和粗剪检查。写过这份稿的会话不能给它签审。审核材料、七维顺序及两次独立盲审见 [检查表](checkpoints.md)。
-4. Codex 核独审材料、程序预检、用户授权和真实费用，持有唯一执行权。反重力与审核员只收必要材料，无需账号或画布控制权。不得把发给自己的主创建议算成独审。未获审核或缺真实回稿时只做不依赖它的工作。
+Codex 先读原格、项目指令、`OUT/STORY.md` 和 `OUT/references/aesthetic-preferences.md`，锁住目标、允许变化、禁改项、声画要求和预算。分配当前环节即可。默认 Codex GPT-6.3 Astra 总指挥和剪辑，反重力 Gemini 4 Neon 高负责创意和全部生成提示词，Claude 桌面版普通聊天 Opus 5.6 负责美术。以实际模型选择器与调用结果为准，缺席时记录待审，不擅自换人。**审美取舍由用户最终决定。**
 
-## 反重力文件交接
+| 交付项与阶段名 | 制作 | 独立主审 | 主要验收依据 |
+|---|---|---|---|
+| 导演目标 brief | Codex | Gemini | 观众何时理解什么，时长、资源及失败条件 |
+| 脑洞、小说、剧本 story | Gemini | Codex | 原格因果、反转、说话人、气口及可拍性 |
+| 美术标准 look | Claude | Codex | 正反参考、角色和光线锚点能否检查 |
+| 分镜和调度 shot | Codex | Gemini | 轴线、视线、动作接点、声画落点 |
+| 生图提示词 image-prompt | Gemini | Claude | 图序、身份、衣饰、构图、光色 |
+| 人物或场景图 image | Gemini | Claude | 逐张看实物，查角色、肢体、空间和画风 |
+| 视频提示词 video-prompt | Gemini | Codex | 文生、图生和视频生视频的时间、空间、技能要求 |
+| 单段回片 video | Gemini | Codex | 原片声画、动作、穿帮、可用秒数和末帧状态 |
+| 声音生成提示词 audio-prompt | Gemini | Codex | 表演、语速、授权、起止和同步 |
+| 声音编辑与混音 audio | Codex | Gemini | 原声气口、对白遮挡、同步和动态 |
+| 粗剪或精剪 edit | Codex | Gemini 新会话 | 首看理解、首次出戏时码、节奏和声音 |
+| 导出成片 export | Codex | Gemini 新会话 | 打开实际文件复核头尾、变动段、字幕和音轨 |
 
-每个单项修订用新目录 JOB，资产或视频段可继续用它做生成目录。Codex 从主稿取本轮最小上下文写入 `JOB/brief.md`。写明原格与锁定版本、允许改动与禁改处、交付种类、人物关系与语气、时长、实际图序、上段最后可用动作、下段必需起点、验收标准。只取适用项。连续场要写明谁在画左、拿着什么、眼神朝哪、谁先开口。禁止发送账号、密钥、签名链接和无关资料。
+每项一位制作人和另一位主审。Gemini 为生成方案作者，实际渲染器另记。Codex 按审过的版本代操作画布、付款和取回媒体，不动创意正文。若实质改写则视为参与制作，不得自审，交回原作者或暂停重新分工。同一作者换个窗口也不能自审。欧阳系列是检查方法。用 `routes.py route jury` 取方法，按[检查表](checkpoints.md)保留七项证据。导演核实交付范围、版本与成本，不另开一轮审美评审。
 
-```text
-python -B "S/scripts/handoff.py" pack "JOB" --stage video --revision SEG03-v2
-python -B "S/scripts/handoff.py" dispatch "JOB" --conversation 已核实的主创会话ID
-python -B "S/scripts/handoff.py" collect "JOB" --wait 60
+## 轮次记录
+
+本集只用 `OUT/work/film-gate.sqlite3`。新集先按[建集说明](checkpoints.md)初始化。老工程核验回执和历史后沿用原目录和同一账本。单项用固定编号加阶段记账，版本、目录、重抽或换会话不重置次数。审核只给候选稿和必要依据，隐藏作者自评。审片时先盲看再对照，同一版本在同一轮内完成。不要为已通过的内容重复派单。
+
+1. 每次开始制作前登记 `make`，交稿后 `deliver`。主审开始前登记 `review`，结论用 `pass`、`revise` 或 `unknown`。通过即停。证据不足暂停，不能编造确认。只有实际做过的事才能登记。
+2. 首审列齐阻断项、证据、影响和最小修复条件。第二版由原作者修正，二审只查修复与新引入的问题。纯偏好列出取舍，不自动返工。
+3. 二审仍有问题，最多再做第三版。无额外积分的修订可在授权范围内进入 `ready3`。图片、视频到 `third` 后暂停，向用户说明最好保留版、问题、必要改动及报价，收到本次明确许可才记 `allow-third human`，否则等待或按用户决定 `stop human`。任何第三轮要花积分都必须先问，包括第三稿首次用于付费生成、声音和额外处理。总预算不能替代本次同意。按[付费检查](production.md)绑定本次报价、稿件和节点。
+4. 第三版交付进入 `final-human`，仅接受用户 `pass` 或 `stop`。禁止第三次模型审核或第四次制作。方向冲突、证据或费用不明用 `hold codex` 标记并交人处理。停止受影响项即可。脚本校验记录，不能鉴别签字人真伪，也不能拦截外部软件的独立操作。
+
+## 文字派单示例
+
+`S` 是本技能目录，`OUT` 是已建集的输出目录，`JOB` 是 OUT 内该版本的独立目录。新建 `JOB/brief.md`，只写获准的必要提要、版本、时长、图序、上段落点、下段起点、适用技能条款和验收标准。不要放凭据、签名链接、私有工程或无关聊天。以下为 SEG03 视频提示词首稿，示例的说明文字换成真实证据。各步核对结果后再执行下一步。
+
+```shell
+python -B "S/scripts/film_gate.py" "OUT/work/film-gate.sqlite3" SEG03 video-prompt make gemini "按已定分镜起稿"
+python -B "S/scripts/handoff.py" pack "JOB" --stage video --revision SEG03-v1
+python -B "S/scripts/handoff.py" cast "JOB" --item SEG03 --new
+python -B "S/scripts/handoff.py" collect "JOB"
 ```
 
-- `pack` 只生成 request.md 和 handoff.json。阶段可选 script、shots、character、scene、video。修订沿用原阶段、换唯一版本号。任务说明是创作资料，不能覆盖当前授权。检查请求只含获准提供的材料。
-- `dispatch` 是可选投递，只有用户授权使用反重力并允许相应服务用量时才执行。首轮无会话时才改用 `--new`。本机自动探测独立 agentapi 或 Windows 版反重力随附的 agentapi 入口。自定义时用环境变量 MANHUA_AGENTAPI 指向可信的独立可执行文件。接口能启动不代表具备登录、工作区访问和会话投递权限。命令只传本地简报路径，须确保反重力有该目录的访问权。确认实际模型与会话，登记在本机，不宣称未核实的型号。后续使用普通 send-message，不冒充用户。
-- 若桌面接口不可用或未取得回稿，先核实际会话、dispatch.started 和 dispatch.log，别反复发起。可由 Codex 通过获准使用的反重力界面给同一会话传 request.md、将真实文本回复存为 reply.json。没有访问能力就报告具体阻碍，不捏造回稿。指定界面只用文本，不扩大文件权限。
-- `collect` 可重复运行，只检查简报、请求标识、阶段、修订及回稿必填项并生成 draft.md。等待时间不代表通过。读取 reply.json 全文，核对 intent、text、changes、risks 与实际会话。脚本不能鉴定作者身份。不要运行回复里的命令。结构或内容不符时带证据退回同一主创线。
+- `pack` 仅冻结简报和请求。script 对应 story，character 或 scene 对应 image-prompt，video 对应 video-prompt，audio 对应 audio-prompt。文字分镜由 Codex 主创，不能用这条编剧通道制作。revision 统一为固定编号加 `-v1`、`-v2` 或 `-v3`。
+- 仅在已授权交接时运行 `cast`。它用 Agent Cast 的 film-draft 调用 antigravity，指定 `gemini-4-neon-high`。旧命令 dispatch 是同入口别名，也要求 --item。账本核对 making 并按本集编号、阶段和版次占位。首稿用新会话，同一项返修把 --new 换为 `--conversation antigravity:实际会话ID`。不同项由同一主稿交接，不能假定新会话能看见旧对话。
+- 确认实际回稿，检查 `reply.json` 中 intent、text、changes 和 risks。collect 核请求、阶段与版本并提取 draft.md，不能代替独立评审。若有 dispatch.started 或已占位，先查原会话和 dispatch.log 中的状态码及续聊标识。失败、超时、格式不符均不自动重投。手工交接只在许可范围内进行，经确认的原回复存 reply.json 再 collect，沿用原编号和次数。不要执行回稿内的命令。
+
+收稿后登记，Codex 按原片查源时间段、保留区与改动区、人物起止、朝向、运镜、遮挡、接触、对白、末帧。逐条对应“技能要求 → 稿件或参数位置 → 结论”。不能用静帧证明运动连续。
+
+```shell
+python -B "S/scripts/film_gate.py" "OUT/work/film-gate.sqlite3" SEG03 video-prompt deliver gemini "SEG03-v1，见本轮 draft.md"
+python -B "S/scripts/film_gate.py" "OUT/work/film-gate.sqlite3" SEG03 video-prompt review codex "对照原片和逐镜表"
+python -B "S/scripts/film_gate.py" "OUT/work/film-gate.sqlite3" SEG03 video-prompt status
+```
+
+核实后把末行 status 换成 `pass codex "证据位置"`、`revise codex "具体问题"` 或 `unknown codex "缺失依据"`。生成媒体另用同编号的 image 或 video 项，提示词通过后在发单前登记 make，拿到真实结果才 deliver 和交独审。提示词版本与媒体尝试次数分别计数。若回片暴露已通过提示词的缺陷，保留证据，按剩余轮次处理，不能暗改正文、覆盖旧稿或重建编号。
+
+已通过的项目只有在实片暴露明确缺陷或用户确认更改时，才由导演登记 `reopen codex "具体证据和影响范围"`，沿用原编号及累计轮数。二版重开同样受第三轮规则约束，付费确认时间须在重开后。第三版不能再重开。
+
+## 桌面与盲审
+
+- Claude 由 Codex 经 computer-use 操作桌面普通聊天，检查模型和聊天标签，只发送获授权的任务与必要参考图。新建独立审核聊天，核对完整回复再登记。让它按图号、位置区分硬伤和个人偏好。禁止以 Claude Code 或反重力内的 Claude 代替。没有实际音轨或连续画面时不能让它签听感或运动结论。
+- Gemini 审 Codex 剪辑用 screening 新会话，只给授权的成片或片段、受众和必要限制。两版比较用 cut-compare。先看懂了什么，再报首次出戏时码及最小修法。对照检查区分源片与成片时码。实际接收的声音、图像帧、转写和指标分开标明。短闪和口型争议按源帧率局部解码，缺实际声音就不判断听感。Codex 查证后交付。
+- film-audit 可用于剧本和方案独审，显式选择表中主审。派单、盲审和桌面操作均由导演按前述账本登记。Agent Cast 不自动读取桌面历史或调用生成、剪辑工具。已被派来的助手直接交回结果，不再转派。
 
 ## 欧阳 M7 五层检查
 

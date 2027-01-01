@@ -6,13 +6,31 @@ import math
 from pathlib import Path
 import subprocess
 import sys
+import sqlite3
+from film_gate import check_job
 from uuid import UUID
 
 from updream_plan import (read, grade, nonempty, need, editorial, inputs,
                           verify, fingerprint, model, fetch)
 
+def approval_time(budget):
+    approval=budget.get("third_credit_approval")
+    if not isinstance(approval,dict):
+        return None
+    try:
+        raw=approval["confirmed_at"]
+        stamp=datetime.fromisoformat(raw[:-1]+"+00:00" if raw.endswith("Z") else raw)
+    except (KeyError,AttributeError,TypeError,ValueError) as exc:
+        raise ValueError("第三轮确认时间无效") from exc
+    need(stamp.tzinfo is not None and stamp<=datetime.now(timezone.utc),"第三轮确认时间应含时区且不能晚于当前时间")
+    return stamp
+
 def check_review(plan, ticket, review, budget):
-    grade(review,plan["author"])
+    attempt, prompt_version=plan.get("attempt"), plan.get("prompt_version")
+    need(nonempty(plan.get("item")) and all(type(v) is int and 1<=v<=3 for v in (attempt,prompt_version)),
+         "缺固定交付编号或制作轮次超限")
+    panel="claude" if plan["kind"]=="image" else "codex"
+    grade(review,plan["author"],"human" if prompt_version==3 else panel)
     need(review.get("revision")==plan["revision"] and review.get("node")==ticket["node"]
          and review.get("digest")==ticket["digest"],"独审不对应当前版本、节点或指纹")
     need(review.get("scope")=="preflight" and nonempty(review.get("m7")) and
@@ -25,6 +43,13 @@ def check_review(plan, ticket, review, budget):
     remaining=budget.get("remaining")
     need(all(type(x) in (float,int) and math.isfinite(x) for x in (cost,remaining))
          and 0<cost<=remaining,"预计费用缺失或超出剩余授权")
+    if 3 in (attempt,prompt_version):
+        approval=budget.get("third_credit_approval")
+        need(isinstance(approval,dict) and approval.get("by")=="human" and approval.get("approved") is True
+             and approval.get("node")==ticket["node"] and approval.get("digest")==ticket["digest"]
+             and type(approval.get("cost")) in (int,float) and approval["cost"]==cost
+             and nonempty(approval.get("basis")) and nonempty(approval.get("confirmed_at")),
+             "第三轮扣积分前必须单独获得用户对本次内容和报价的确认")
     return cost
 
 def cli(args):
@@ -45,6 +70,7 @@ def preflight(folder):
     review=read(folder/"review.json")
     budget=read(folder/"execution.json")
     cost=check_review(plan,ticket,review,budget)
+    check_job(folder,plan,confirmed_at=approval_time(budget))
     context=editorial(folder,plan)
     params=read(folder/"params.json")
     digest=fingerprint(plan,params,context)
@@ -67,9 +93,11 @@ def execute(folder):
     reviewed=read(folder/"params.json")
     need(read(folder/"plan.json")==plan and fingerprint(plan,reviewed,editorial(folder,plan))==ticket["digest"],
          "参数、稿件或接点已变更")
-    need(check_review(plan,ticket,read(folder/"review.json"),read(folder/"execution.json"))==cost,
+    budget=read(folder/"execution.json")
+    need(check_review(plan,ticket,read(folder/"review.json"),budget)==cost,
          "费用变动，请重核预算")
     marker=dict(**ticket,project=pid,key=key,cost=cost,utc=datetime.now(timezone.utc).isoformat())
+    check_job(folder,plan,reserve=True,confirmed_at=approval_time(budget))
     with (folder/"submitted.json").open("x",encoding="utf-8") as f:
         json.dump(marker,f)
     sealed=folder/"submitted-params.json"
@@ -101,5 +129,5 @@ if __name__=="__main__":
         sys.stdout.reconfigure(encoding="utf-8")
     try:
         main()
-    except (OSError,ValueError,TypeError,KeyError,subprocess.TimeoutExpired) as e:
+    except (OSError,ValueError,TypeError,KeyError,sqlite3.Error,subprocess.TimeoutExpired) as e:
         raise SystemExit(str(e))

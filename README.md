@@ -6,9 +6,11 @@
 
 | 角色 | 分工 |
 |---|---|
-| Codex 总导演、总剪辑 | 读原作，维护 STORY.md，操作 Updream 画布、扩图和连线，复核积分、提交任务、ChatCut 后期与交付 |
-| Gemini 反重力编剧、执行导演 | 在一条主创会话中写剧本、文字分镜、人物与场景提示词、连续视频提示词，按实片交接状态修订 |
-| 欧阳独立评委 | 用欧阳系列技能在未参与制作的会话独立审查，付费前逐项看版本，回片后逐段试接，成片另开盲审 |
+| Codex · GPT-6.3 Astra | 总导演、分镜和剪辑。审剧本、视频与声音提示词、实际回片，负责预算、工具操作和交付 |
+| 反重力 · Gemini 4 Neon 高 | 创意、小说、剧本及全部生成提示词。独立复核导演分镜，另开会话盲审剪辑和导出片 |
+| Claude 桌面普通聊天 · Opus 5.6 | 定视觉标准，独立审生图提示词与实际图片，区分硬伤和审美偏好 |
+
+**用户决定最终审美。** 同一项由不同助手制作和主审，最多三版、两轮模型审核。通过即停。第三轮扣积分前先拿到用户对本次内容和金额的确认，第三版只交用户终审。欧阳系列技能用于提供检查标准。
 
 **人物图和场景图直接送独立多图参考。** 保留文字分镜，不生成分镜图、关键帧、独立道具图或拼板。每段实际可用的结尾决定下一段如何开始。M7 在创作、交接和付款前逐项复核，任一维度低于 7.5 分就退回。
 
@@ -32,11 +34,17 @@
 
 将仓库内的 `manhua-director` 子目录完整复制到 `$CODEX_HOME/skills/`。未设置 CODEX_HOME 时使用 `~/.codex/skills/`。保留原有安装的备份。打开新会话后以 `$manhua-director` 调用。适用 Python 3.10+，最终解码复核需 PyAV。另需已登录的 Updream CLI、ChatCut Desktop 工具连接、独立审核能力及本地授权曲库。
 
-本仓库提供调度规则和辅助脚本，第三方 Skill、漫画、创作资料、音视频和账号由使用者在本机配置。请按各自授权使用。反重力需要已登录的客户端及适用的 agentapi，接口不可用时可以文件交接。检测到程序不表示已能发送。实际运行仍需 Codex、Gemini、独立审核任务和剪辑工具协作。
+### 连接三个助手
 
-**费用与数据**　doctor、pack、collect、参数预检和默认 release 不提交生成。handoff.py dispatch 会向反重力投递本机简报路径，可能使用模型额度。仅在获得对应授权后使用。release.py 与 --execute 同用会提交单项付费生成，先核实独审、预算和实时画布。审核与授权记录由执行方核实，脚本不鉴别人员身份。自动化测试使用虚拟素材与模拟接口，不发单。
+1. Codex 是操作入口。示例指令为「用 $manhua-director 让 Gemini 写一个面馆场景的生图提示词，Claude 桌面版审核。只交文字，先别生成。」无需给三边各发一次指令。
+2. 按 [Agent Cast 安装说明](https://github.com/KKKKhazix/khazix-skills/tree/main/agent-cast) 配置已登录的反重力 CLI 和 antigravity 成员。把 [四个场景模板](manhua-director/references/cast-scenes) 复制到 `~/.config/agent-cast/scenes/`。自定义 AGENT_CAST_CONFIG 时放在配置文件旁的 scenes 目录。同名文件先比较再合并，保留原配置。运行 `python -B "已安装路径/cast.py" show --me codex` 核对场景和成员。若装在其他目录，用 MANHUA_CAST 指定 cast.py 的绝对路径。
+3. 登录 Claude 桌面版普通聊天，允许 Codex 使用本机 computer-use 交接必要的文字或图片。此路径独立于 Agent Cast，不调用 Claude Code。若入口或型号不可用，保留待审核状态，其他工作可以继续。
 
-旧工程可沿用既有目录、回执和时间线。新提交项在独立修订目录完成交接和独审，不重复生成历史成功任务。
+具体操作见[文字派单及轮次记录](manhua-director/references/collaboration.md)。模型名是默认选择，实际可用性由本机账号和工具决定。仓库只含调度方法、模板与代码，第三方工具、素材、模型及对应授权由使用者配置。
+
+**费用与数据**　doctor、pack、collect、参数预检及默认 release 不提交生成。handoff.py cast 和兼容别名 dispatch 会传递简报并可能占用模型额度。release.py 加 --execute 才会请求生成。先核预估费用、授权和实时画布。脚本不能代替本人授权或证明实际审核人身份。离线测试使用模拟接口。
+
+旧工程保留历史回执和时间线。新请求须核对并补录可证实的本集轮次、交付编号、提示词版本和媒体轮次。旧版 ouyang 审核记录作历史参考，不能改名充当新的签审。证据不足暂停该项，勿重发成功任务。
 
 ```shell
 python -B manhua-director/scripts/routes.py route jury

@@ -20,24 +20,26 @@
 每项单独用一个 JOB 修订目录，先收齐 brief.md、request.md、handoff.json、reply.json，再由 Codex 写 plan.json。下例仅示结构，prompt 必须逐字取自实际 reply.json 的 text。author 为实际主创会话标识。图序与 roles 逐项对应，节点 ID 均为字符串。
 
 ```json
-{"project":"12345","revision":"SEG03-v2","author":"创作会话标识","kind":"video","seconds":5,"refs":["301","302"],"roles":["character","scene"],"previous":null,"entry":"独立开场，手在门把上","exit":"人走出门，门还在回弹","prompt":"实际反重力回稿全文"}
+{"project":"12345","item":"SEG03","attempt":2,"prompt_version":2,"revision":"SEG03-v2","author":"创作会话标识","kind":"video","seconds":5,"refs":["301","302"],"roles":["character","scene"],"previous":null,"entry":"独立开场，手在门把上","exit":"人走出门，门还在回弹","prompt":"实际反重力回稿全文"}
 ```
 
 - 图片任务 kind 为 image，purpose 只能为 character 或 scene，与交接阶段一致，不填 seconds，refs 至少有一张源图。图片采用 seedream-5.5、1K、16:9、单图。视频采用 kling-v4-5、i2v、16:9、480p、独立 ref_images，至少两张且不超过当前上限。禁止混用首尾帧。模型可用参数现场核对。
-- previous 为 null 仅限真正的首段或独立场，欧阳评委核实原因。有依赖时 previous 填上段实片验收文件的相对路径，另写 previous_revision 和 previous_state，分别对应其 revision 和 out_state。上段实物和接点改变后，先让反重力重核起势再审。不得为提前提交而取消依赖。
+- previous 为 null 仅限真正的首段或独立场，Codex 主审核实原因。有依赖时 previous 填上段实片验收文件的相对路径，另写 previous_revision 和 previous_state，分别对应其 revision 和 out_state。上段实物和接点改变后，先让反重力重核起势再审。不得为提前提交而取消依赖。
 - 运行 `python -B "S/scripts/updream_plan.py" "JOB/plan.json"`，只读模型和画布，在本地保存 config.json、params.json、fingerprint.json。摘要涵盖计划、参数、回稿、上游验收。原文、图序或落点变化另建修订目录。
 - Codex 按当前帮助创建输出节点。`updream node create --type KIND --model MODEL --prompt PROMPT --node-config-json JOB/config.json --x X --y Y --width 768 --height 432 --ratio 16:9 --project PROJECT`。用参数数组传实值，避免 shell 更改换行或引号。依次 `updream connection add --from INPUT --to OUTPUT --project PROJECT`。检查每条边为参考边。
-- 运行 `python -B "S/scripts/updream_plan.py" "JOB/plan.json" --check OUTPUT`，保存实际节点、指纹与模型到 checked.json。本步骤不发单，不代表欧阳独审或生成许可。
+- 运行 `python -B "S/scripts/updream_plan.py" "JOB/plan.json" --check OUTPUT`，保存实际节点、指纹与模型到 checked.json。本步骤不发单，还需独审和生成授权。
 
 ## 3. 两份独立记录
 
-**欧阳评委**核实画布、实物、相邻镜头、预算、可拍性和授权修改后，在 JOB 写 review.json。七项按检查表顺序填写真实分数、证据和时间码。若审核者无写权限，由 Codex 原样保存其回复并附原始来源，不得代打分。下面示例故意不可放行。
+**指定主审**核实画布、实物、相邻镜头、预算、可拍性和授权修改后，在 JOB 写 review.json。七项按检查表顺序填写真实分数、证据和时间码。若审核者无写权限，由 Codex 原样保存其回复并附原始来源，不得代打分。下面示例故意不可放行。
 
 ```json
-{"scope":"preflight","panel":"ouyang","reviewer":"独立审核会话标识","decision":"pending","revision":"SEG03-v2","node":"实际输出节点","digest":"checked.json 的 digest","scores":[],"evidence":[],"m7":"本次差异、接点及修订记录","continuity_checked":false}
+{"scope":"preflight","panel":"codex","reviewer":"独立审核会话标识","decision":"pending","revision":"SEG03-v2","node":"实际输出节点","digest":"checked.json 的 digest","scores":[],"evidence":[],"m7":"本次差异、接点及修订记录","continuity_checked":false}
 ```
 
-同一批可以共用一个未参与制作的独立审核会话。每项分别留会话标识、指纹、七条 evidence 和七个 scores，不能用总评替代。通过后 decision 为 pass，continuity_checked 才能为 true。每次回片另写 take.json，沿用 panel、reviewer、decision、scores、evidence 字段并按实物重新评分，添加 scope 为 take、author、revision、viewed、timecode 和 out_state。完整实看听后 viewed 才能为 true，timecode 给出源片可用区间，out_state 为最后可用动作、人物与声画状态。证据不足和仅有抽样时不能填已验证。
+生图提示词由 Claude 桌面版审核，panel 填 claude。视频提示词由 Codex 审核，panel 填 codex。第三版文字已交用户终审时填 human，需保留用户结论和对应七项真实核验记录，禁止代签。旧版 ouyang 记录只作为历史资料。
+
+同一批可以共用一个未参与制作的独立审核会话。每项分别留会话标识、指纹、七条 evidence 和七个 scores，不能用总评替代。通过后 decision 为 pass，continuity_checked 才能为 true。每次回片另写 take.json，沿用 panel、reviewer、decision、scores、evidence 字段并按实物重新评分，按实际素材轮次填 attempt，前两次视频由 codex 审核，第三次由 human 终审。添加 scope 为 take、author、revision、viewed、timecode 和 out_state。完整实看听后 viewed 才能为 true，timecode 给出源片可用区间，out_state 为最后可用动作、人物与声画状态。证据不足和仅有抽样时不能填已验证。
 
 **Codex**核对已获授权的范围、剩余预算、实时报价、图序、上游实物及历史。每个 JOB 写 execution.json。cost 为本项预计积分，remaining 为扣除已花和冻结后的本次可用授权额度。纯价格变化重新核预算。无明确数字上限时以本次获准方案实际估价和余额中较低值约束，不能拿余额冒充授权。单一执行者串行核账。
 
@@ -49,12 +51,17 @@
 
 ## 4. 最终检查和单项提交
 
+JOB 固定在本集 OUT 下。先核对 OUT/episode.json 和 [本集轮次账本](collaboration.md)。plan.json 里的 item 为固定编号，prompt_version 对应已通过的 image-prompt 或 video-prompt 版本，attempt 为本次 image 或 video 制作轮次。两者各为 1–3 的整数，不能由目录名猜测。执行前媒体项须为 making。历史工程先对账，在已有工程里补录可验证的事件；证据不足停下，不可假设这是首次制作。
+
+任一轮次为 3 且会扣积分，报价明确后先询问用户。只有收到对该次操作的明确同意，才在 execution.json 中另记 third_credit_approval，包含 approved 为 true、by 为 human、与本次一致的 node、digest、数字 cost，以及 basis（确认原意与出处）和 confirmed_at（含时区的 ISO 8601 时间，不得早于相关二审退回或晚于当前时刻）。内容、节点或费用有变须重新确认。总预算、审美认可、旧回执都不能替代。脚本只能核记录，不能替用户同意。
+
+
 ```text
 python -B "S/scripts/release.py" "JOB"
 ```
 
-先运行上面的只读检查。只在当前确实需要制作且已获授权、独立审查和工程复核都通过时，由 Codex 在该命令末尾加 `--execute`，付费提交这一项。不得绕开此入口直接发单。脚本重读实际画布并核余额，在提交前独占写 submitted.json，沿用单项幂等键并保留 receipt.json。检查真实冻结额和返回状态。任何异常先查原节点、回执和预算，不删除标记、不自动重试。按 `updream task get TASK_ID --project PROJECT` 追原任务到终态。失败先查原因和解冻，重试、补拍、付费修复均需重新独审。不要并发重复投同一段。
+先运行上面的只读检查。只在当前确实需要制作且已获授权、独立审查和工程复核都通过时，由 Codex 在该命令末尾加 `--execute`，付费提交这一项。不得绕开此入口直接发单。脚本重读实际画布并核余额，按固定编号和轮次占用唯一提交位置，再独占写 submitted.json，沿用单项幂等键并保留 receipt.json。检查真实冻结额和返回状态。任何异常先查原节点、回执和预算，不删除标记、不自动重试。按 `updream task get TASK_ID --project PROJECT` 追原任务到终态。失败先查原因和解冻，重试、补拍、付费修复均受同一轮次和授权限制。不要并发重复投同一段。
 
 ## 5. 到片验收
 
-先检查现有素材，难动作优先选择能进正片的短段验证。每段正式回片和替换片都由欧阳 M4/M5 实速看听，检查片头最初 7–12 帧，疑似残影继续找到首个纯净帧。原始声画入点分别记录，不能固定裁半秒。查变脸、手脚、口型、音色、衣饰、动作与声画同步。保存原片和 take.json。未获可用落点，暂停依赖段。已有相邻片则试接动作与反应，必要时试声音先入或延续。先用现有动态素材修复，确实缺失剧情动作才提最短补拍方案。
+先检查现有素材，难动作优先选择能进正片的短段验证。每段正式回片和替换片由 Codex 按欧阳 M4/M5 实速核对声画，检查片头最初 7–12 帧，疑似残影继续找到首个纯净帧。原始声画入点分别记录，不能固定裁半秒。查变脸、手脚、口型、音色、衣饰、动作与声画同步。保存原片和 take.json。未获可用落点，暂停依赖段。已有相邻片则试接动作与反应，必要时试声音先入或延续。先用现有动态素材修复，确实缺失剧情动作才提最短补拍方案。

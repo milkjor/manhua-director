@@ -10,7 +10,7 @@ import sys
 import zipfile
 import xml.etree.ElementTree as ET
 from pathlib import Path, PurePosixPath
-from handoff import api as antigravity_api
+from handoff import cast_path, GEMINI
 
 HOME = Path(os.environ.get("CODEX_HOME") or (Path.home()/".codex")).expanduser()
 CONFIG = HOME/"manhua-director.local.json"
@@ -159,7 +159,9 @@ def main():
     keys=STAGES[args.stage] if args.cmd=="route" else list(found)
     if args.cmd=="doctor":
         print("config:",CONFIG,"\nupdream:",shutil.which("updream"))
-        print("Antigravity:", "检测到本机接口，未验证登录或投递" if antigravity_api() else "使用文件交接")
+        print("Agent Cast:",cast_path() or "未安装，采用人工交接","Gemini:",GEMINI)
+        print("Codex: GPT-6.3 Astra | Claude: 桌面普通聊天 Opus 5.6，需到窗口确认")
+        print("Antigravity: 需核实本机登录、场景和实际会话")
     missing=[]
     for name in keys:
         p=found[name]
