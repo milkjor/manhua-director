@@ -22,7 +22,7 @@ def extra(visual):
     if visual is None:
         return []
     return [GUIDE,"ouyang-taste-radar"]+(KOREAN if visual["mode"]=="manhwa"
-        or visual.get("korean") or any(f["source"]=="mj" for f in visual["files"]) else [])
+        or visual.get("korean") or any(f.get("source")=="mj" for f in visual["files"]) else [])
 
 def local(job,name):
     root=Path(job).resolve(strict=True)
@@ -50,27 +50,41 @@ def digest(job,name):
         raise ValueError("无法解码静态图片 "+name) from exc
     return hashlib.sha256(data).hexdigest()
 
-def manifest(job,candidate=False):
+def specification(job,candidate=False):
     name="candidate.json" if candidate else "visual.json"
     obj=json.loads(local(job,name).read_text(encoding="utf-8-sig"))
     need(isinstance(obj,dict) and isinstance(obj.get("files"),list) and obj["files"],"缺图像清单")
-    mode="skill" if candidate else obj.get("mode")
+    mode="skill" if candidate else obj.get("mode","skill")
     target="本次实物" if candidate else obj.get("target")
     need(mode in ("skill","supplied","work","manhwa","mixed") and label(target),"缺对标类型或目标")
+    if mode=="skill":
+        need(not obj.get("benchmark"),"已有明确对标时请选择相应来源类型")
+    else:
+        need(label(obj.get("benchmark")),"先按专业 Skill 判断，仅在用户明确指定对标对象时记录 benchmark")
+    for f in obj["files"]:
+        need(isinstance(f,dict),"缺图像信息")
+        if candidate:
+            need(f.get("source")=="candidate","补入的实物必须为候选图")
+        elif mode=="skill":
+            need(f.get("source") in ("candidate","constraint"),"未指定对标，只可核对待审图和已有项目约束")
+    return obj,mode,target
+
+def manifest(job,candidate=False,*,spec=None):
+    obj,mode,target=spec if spec is not None else specification(job,candidate)
     sources=set()
     rows=[]
     for f in obj["files"]:
         need(isinstance(f,dict) and label(f.get("origin")) and label(f.get("focus")),"缺图像来源或观察点")
         filename,source=f.get("file"),f.get("source")
         sha=digest(job,filename)
-        need(source in ("user","local","mj","web","candidate")
+        need(source in ("user","local","mj","web","candidate","constraint")
              and filename.startswith("A" if source=="candidate" else "R"),"请区分参考图与实际候选")
         if source=="mj":
             need(label(f.get("reason")),"先查本地原图，说明板的用途")
         if source=="web":
             url=urlsplit(f["origin"])
             need(url.scheme=="https" and url.hostname and "@" not in url.netloc,"请核实公开出处")
-        if source!="candidate":
+        if source not in ("candidate","constraint"):
             sources.add(source)
         need(not any(r["file"].split(".")[0]==filename.split(".")[0] or r["sha"]==sha for r in rows),
              "图号或图像内容重复")
@@ -106,5 +120,5 @@ def check(rows,visual):
 def directions(visual,actor):
     view="查看普通聊天中与图号对应的实际附件，不扩大读盘权限。" if actor=="claude" else \
          "用能看图的工具打开本任务目录下指定图像，或核对对应的实际附件。"
-    return [view+"逐图写 area 区域、observed 可见事实、use 落点或比较和处置。缺图停审。目标 "+visual["target"]]+[
+    return [view+"项目约束图只核指定内容，勿另作画风对标。逐图写 area 区域、observed 可见事实、use 落点或比较和处置。缺图停审。目标 "+visual["target"]]+[
         "visual/"+f["file"]+"  "+f["focus"] for f in visual["files"]]

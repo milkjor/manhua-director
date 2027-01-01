@@ -3,6 +3,7 @@ import base64
 import importlib.util
 import json
 from pathlib import Path
+from unittest.mock import patch
 import shutil
 import sys
 import tempfile
@@ -62,7 +63,7 @@ class LocalFiles(unittest.TestCase):
             "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="))
         entry=dict(file=ref.name,source="local",focus="edge",origin="private-page-number")
         def load(mode):
-            self.save("visual.json",dict(mode=mode,target="light",files=[entry]))
+            self.save("visual.json",dict(mode=mode,target="light",benchmark="specified board",files=[entry]))
             return vis.manifest(self.job)
         visual=load("manhwa")
         self.assertNotIn("private-page-number",json.dumps(visual))
@@ -89,6 +90,33 @@ class LocalFiles(unittest.TestCase):
         ref.unlink()
         with self.assertRaises(ValueError):
             load("work")
+
+    def test_no_benchmark_means_no_reference_lookup(self):
+        entry=dict(file="R01.png",origin="fixture",focus="detail")
+        with patch.object(vis,"digest",side_effect=AssertionError("no image access")):
+            for mode,source in [("skill","local"),("manhwa","local"),("supplied","user"),
+                                ("mixed","web"),("work","web"),("manhwa","mj")]:
+                self.save("visual.json",dict(mode=mode,target="style",files=[dict(entry,source=source)]))
+                with self.assertRaisesRegex(ValueError,"对标"):
+                    vis.manifest(self.job)
+
+    def test_skill_only_accepts_original_constraints_and_candidate(self):
+        files=[dict(file="R01.png",source="constraint",origin="original",focus="face"),
+               dict(file="A01.png",source="candidate",origin="draft",focus="light")]
+        self.save("visual.json",dict(target="style",korean=True,files=files))
+        with patch.object(vis,"digest",side_effect=lambda job,name:name):
+            visual=vis.manifest(self.job)
+        self.assertEqual(visual["mode"],"skill")
+        self.assertTrue(set(vis.KOREAN)<=set(vis.extra(visual)))
+        self.assertTrue(vis.has_output(visual))
+
+    def test_named_reference_stays_private(self):
+        entry=dict(file="R01.png",source="user",origin="provided",focus="fabric")
+        self.save("visual.json",dict(mode="supplied",target="detail",benchmark="private design",files=[entry]))
+        with patch.object(vis,"digest",return_value="fixture"):
+            visual=vis.manifest(self.job)
+        self.assertNotIn("private design",json.dumps(visual))
+        self.assertNotIn("private design"," ".join(vis.directions(visual,"gemini")))
 
     def test_candidate_cannot_be_a_reference(self):
         v={"files":[dict(sha="fixture")]}

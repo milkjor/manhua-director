@@ -17,7 +17,7 @@
 
 每项同时读取本总纲、[三方协作](../../studio-collab/SKILL.md)、对应章节、检查表、欧阳总控、M7 及其模板。以上是最低范围。按 `routes.py route 阶段名` 和[总纲](../SKILL.md)继续读任务实际触发的规范。需要审片时读 jury，遇返修读 repair，适用的附加条款也交给双方。例如涉及调色，初始化时加 `--extra chatcut-color-grading`。涉及字幕，加 `--extra short-drama-finishing:references/captions.md`。可重复传入。外部工具的使用方式仍由导演根据实际权限决定。
 
-按[图文规则](visual-review.md)准备有权限的参考图与候选。需图像时使用 --visual 并核对逐图证据。Claude 按[最小授权](../../studio-collab/references/privacy.md)直读本机原文，核对 read_receipts。缺回执不得仅靠附件或模型记忆制作、签审。
+先读本阶段专业 Skill 并提取适用标准，再按[图文规则](visual-review.md)准备授权材料。只有用户明确指定具体对象才增加对标，不能因有图或提到风格类别而自动找图。需图像时使用 --visual 并核对逐图证据。Claude 按[最小授权](../../studio-collab/references/privacy.md)直读本机原文，核对 read_receipts。缺回执不得仅靠附件或模型记忆制作、签审。
 
 ## 开工前准备
 

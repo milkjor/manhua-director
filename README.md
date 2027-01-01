@@ -30,7 +30,7 @@
 
 ## 图文审核和本地授权
 
-[图文对标流程](manhua-director/references/visual-review.md)说明如何查原图、区分文字与实物审核、记录逐图差距。无指定对标时以项目及 Skill 为准。图文任务本机使用 Pillow 验证图片。韩漫任务另需两套韩漫 Skill。纯文字无需图片依赖。
+[图文对标流程](manhua-director/references/visual-review.md)说明如何查原图、区分文字与实物审核、记录逐图差距。每次先读本环节专业 Skill，提取制作与独审标准。只在用户明确指定作品、图样或情绪板等具体对标时按需查找参考，否则直接按专业标准和项目要求执行。图文任务本机使用 Pillow 验证图片。韩漫任务另需两套韩漫 Skill。纯文字无需图片依赖。
 
 [Claude 桌面只读与 GitHub 公开检查](studio-collab/references/privacy.md)说明如何只开放指定版本的必要 Markdown、核实回执和审查发布内容。工具和测试可公开，本机目录、配置、素材和实际回执不随仓库分发。
 

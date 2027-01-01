@@ -121,6 +121,8 @@ def directions(packet,actor,review=False,*,schema=True):
     title="独立审核，逐条指出原句、图中位置或时码及判断。缺证据不得通过，不代写。" if review else \
           "按条款制作，逐条注明对应行句、镜号、参数或时间码。"
     rows=[title,"先读下列总导演、阶段 Skill 和附属规范原文。缺失或冲突请停下并说明。"]
+    rows.append("先按专业 Skill 原文列本项标准。只在用户明确指定对标时加入相应比较。"
+                "只看本单材料，勿自行查图库、情绪板或上网找样本。")
     for key,entry in packet["clauses"].items():
         rows.append("【"+key+"】\n"+entry["quote"].strip())
     if actor=="claude":
@@ -168,8 +170,15 @@ def main():
         return
     path=a.job/"rules.json"
     if a.op=="init":
-        visual=vis.manifest(a.job) if a.visual or (a.job/"visual.json").exists() else None
-        packet=template(a.item,a.stage,a.version,a.extra,visual)
+        # Select the professional rule set from the brief before opening any image.
+        spec=vis.specification(a.job) if a.visual or (a.job/"visual.json").exists() else None
+        extra=list(a.extra)
+        if spec:
+            obj,mode,_=spec
+            extra.extend(vis.extra(dict(obj,mode=mode)))
+        packet=template(a.item,a.stage,a.version,extra)
+        if spec:
+            packet["visual"]=vis.manifest(a.job,spec=spec)
         a.job.mkdir(parents=True,exist_ok=True)
         with path.open("x",encoding="utf-8") as f:
             json.dump(packet,f,ensure_ascii=False,indent=2)
